@@ -99,5 +99,5 @@
     task.status = '待聯繫'; task.result = `重新開啟：${requireText(reason, '重新開啟原因')}`;
     audit(data, actor, task.result, task.caseId);
   }
-  window.ClinicModel = { clone, validate, uid, pending, nextVisit, saveCase, addRecord, saveVisit, saveAssessment, addContact, reopenTask };
+  globalThis.ClinicModel = { clone, validate, uid, pending, nextVisit, saveCase, addRecord, saveVisit, saveAssessment, addContact, reopenTask };
 })();

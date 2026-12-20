@@ -1,5 +1,5 @@
 /* 全部為虛構資料。固定工作日方便老師重複驗收，不代表電腦今天。 */
-window.makeClinicSeed = () => ({
+globalThis.makeClinicSeed = () => ({
   version: 1,
   referenceDate: '2026-11-25',
   cases: [

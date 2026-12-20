@@ -101,3 +101,20 @@ td { padding: 17px 20px; }
   .case-chart { flex-direction: column; }
   .patient-facts > div { grid-template-columns: 1fr; gap: 6px; }
 }
+#worklist { scroll-margin-top: 92px; margin-bottom: 22px; }
+#worklist .filters { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,195px),1fr)); gap: 14px; }
+#worklist .filters label, #worklist select { min-width: 0; width: 100%; }
+.visit-calendar { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); padding: 0 3% 20px; gap:5px; text-align:center; }
+.visit-calendar b { padding: 6px 0; color:var(--muted); }
+.visit-calendar button { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; background:#f3f6f1; color:#264437; border:1px solid transparent; border-radius:6px; min-height:46px; padding:6px 10px; gap:2px; }
+.visit-calendar small { color:inherit; font-weight:700; font-size:13px; }
+.visit-calendar button.today { border-color:#27664b; }
+.visit-calendar button:hover, .visit-calendar button[aria-pressed=true] { background:#28583f; color:white; }
+@media(max-width:680px){
+  .visit-calendar button { flex-direction:column; padding:4px 0; font-size:15px; }
+  .visit-calendar { gap:3px; }
+}
+progress { accent-color:#326548; width: 84px; height: 10px; vertical-align: middle; }
+.tabs { flex-wrap:wrap; }
+#lookup-note { margin:0; color:var(--muted); }
+.timeline article > a { display:inline-block; margin-bottom:4px; }

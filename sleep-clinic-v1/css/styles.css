@@ -241,3 +241,7 @@ code { font-family: Consolas, monospace; overflow-wrap: anywhere; }
   .login-card { padding: 24px; }
   .workflow-note { display: none; }
 }
+
+.case-name { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px; min-width: 0; }
+.case-name input { grid-column: 1 / -1; min-width: 0; }
+.case-name button { color: #265642; background: transparent; text-decoration: underline; padding: 0 4px; min-height: 0; font-size: 14px; }
