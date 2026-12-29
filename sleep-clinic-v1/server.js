@@ -99,14 +99,27 @@ async function login(req,res) {
 async function readiness(response) {
   try {
     const { rows: [state] } = await pool.query('SELECT schema_version FROM public.sleep_clinic_demo_state WHERE id=1');
-    if (state?.schema_version !== 2) return json(response,503,{ok:false,version:'2.7.2',database:'not-ready'});
+    if (state?.schema_version !== 2) return json(response,503,{ok:false,version:'2.7.3',database:'not-ready'});
     let annotations;
     try { annotations = await dbComments.status(pool); }
     catch { annotations = {status:'unverified'}; }
-    return json(response,200,{ok:true,version:'2.7.2',database:'connected',annotations});
+    return json(response,200,{ok:true,version:'2.7.3',database:'connected',annotations});
   } catch {
-    return json(response,503,{ok:false,version:'2.7.2',database:'unavailable'});
+    return json(response,503,{ok:false,version:'2.7.3',database:'unavailable'});
   }
+}
+
+// Protect paused form records on the API as well as the UI. Ordinary case,
+// contact and appointment edits may still be saved. The separately confirmed
+// admin-only demo reset retains its previous behavior.
+function formRecordsUnchanged(before,next) {
+  const M=globalThis.ClinicModel;
+  const formTaskIds=new Set([...before.tasks,...next.tasks].filter(M.isFormTask).map(t=>t.id));
+  const formContact=c=>[3,4].includes(c.stage)||['表單確認','通知填寫表單','確認表單回覆'].includes(c.type)||formTaskIds.has(c.taskId);
+  const fingerprint=value=>JSON.stringify(value,(_key,v)=>v && typeof v==='object' && !Array.isArray(v)
+    ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+  const protectedRows=data=>[data.assessments,data.tasks.filter(M.isFormTask),data.contacts.filter(formContact)];
+  return fingerprint(protectedRows(before))===fingerprint(protectedRows(next));
 }
 
 async function handleState(request, response, admin) {
@@ -144,6 +157,7 @@ async function handleState(request, response, admin) {
     // Never trust a client-supplied date to decide scheduling rules.
     next.referenceDate = globalThis.ClinicModel.todayTaipei();
     if (!input.reset) {
+      if(!globalThis.ClinicModel.formOperationsEnabled && !formRecordsUnchanged(before.data,next)) return {formPaused:true};
       const originalVisits = new Map(before.data.visits.map(visit => [visit.id, visit]));
       try {
         for (const visit of next.visits) globalThis.ClinicModel.checkVisitSchedule(visit, originalVisits.get(visit.id), next.referenceDate);
@@ -158,6 +172,7 @@ async function handleState(request, response, admin) {
     const result = await client.query('UPDATE public.sleep_clinic_demo_state SET data=$1, revision=revision+1 WHERE id=1 RETURNING revision',[db.metadata(next)]);
     return { ...result.rows[0], referenceDate: next.referenceDate };
   });
+  if (saved?.formPaused) return json(response,403,{error:'表單功能暫停，待正式串接後啟用；既有紀錄仍可查閱。'});
   if (saved?.invalidVisit) return json(response, 400, {error: saved.invalidVisit});
   if (saved?.denied) return json(response,403,{error:'僅限系統管理員。'});
   if (!saved) return json(response, 409, { error: '其他視窗已更新資料。請先保留輸入內容，重新整理後再操作。' });

@@ -205,3 +205,5 @@ main.case-compact:not(.login-page) {
   .case-compact .case-detail-flow .case-summary > div { padding:8px 12px; }
   .case-compact .case-detail-flow button.compact { min-height:36px; }
 }
+
+.task-today{color:#77561f;font-weight:600}

@@ -122,9 +122,9 @@ test('API accepts intake metadata but preserves historical records', async()=>{
 
 test('readiness verifies existing database schema and reports only a non-sensitive status',async()=>{
   const h=makeHandler(), before=h.state;
-  assert.deepEqual(await h.ready(),{status:200,body:{ok:true,version:'2.7.2',database:'connected',annotations:{status:'complete'}}});
+  assert.deepEqual(await h.ready(),{status:200,body:{ok:true,version:'2.7.3',database:'connected',annotations:{status:'complete'}}});
   h.setAnnotations('error');
-  assert.deepEqual(await h.ready(),{status:200,body:{ok:true,version:'2.7.2',database:'connected',annotations:{status:'unverified'}}});
+  assert.deepEqual(await h.ready(),{status:200,body:{ok:true,version:'2.7.3',database:'connected',annotations:{status:'unverified'}}});
   for(const state of [null,1,'error']){
     h.setReadiness(state);
     assert.equal((await h.ready()).status,503);
@@ -143,4 +143,27 @@ test('API saves existing archive metadata with original case and related records
   assert.deepEqual(h.state.trashedIds,data.trashedIds);
   assert.deepEqual(h.state.cases[0],data.cases[0]);
   assert.deepEqual(h.state.records,data.records);
+});
+
+test('paused forms reject direct API edits to assessments, associated tasks and contact records without writes',async()=>{
+  const h=makeHandler(), original=h.state;
+  for(const edit of [
+    d=>{d.assessments[0].note='修改表單';},
+    d=>{d.tasks.find(t=>t.assessmentId).status='已處理';},
+    d=>{d.assessments.push({...d.assessments[0],id:'new-form'});},
+    d=>{d.contacts.push({id:'FC1',caseId:d.cases[0].id,stage:3,type:'通知填寫表單',date:'2026-12-29',status:'已處理',note:'不應接受'});}
+  ]){
+    const data=h.state;edit(data);
+    const result=await h.request('PUT',{data,revision:1});
+    assert.equal(result.status,403);
+    assert.match(result.body.error,/表單功能暫停/);
+  }
+  assert.deepEqual(h.state,original);
+  assert.equal(h.writes,0);
+  const data=h.state;data.cases[0].note='一般個案修改';
+  const result=await h.request('PUT',{data,revision:1});
+  assert.equal(result.status,200);
+  assert.deepEqual(h.state.assessments,original.assessments);
+  assert.deepEqual(h.state.tasks,original.tasks);
+  assert.deepEqual(h.state.contacts,original.contacts);
 });

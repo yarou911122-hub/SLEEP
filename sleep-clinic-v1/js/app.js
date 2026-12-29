@@ -24,7 +24,7 @@
   let search = '';
   let caseStatus = '';
   let taskType = 'all';
-  let taskRange = 'due';
+  let taskRange = 'all';
   let taskState = 'pending';
   let filtersOpen = false;
   let currentTask = '';
@@ -147,19 +147,25 @@
     app.innerHTML = `<div class="app-shell"><aside class="sidebar"><a class="brand" href="#home"><div>睡眠門診<small>個案管理</small></div></a><nav aria-label="主要導覽">${nav.map(([key, name]) => `<a href="#${key}" ${key === (page === 'detail' ? 'cases' : page) ? 'class="active" aria-current="page"' : ''}>${name}</a>`).join('')}</nav><div class="sidebar-bottom"><div class="user-block"><strong>${esc(user.name)}</strong><span>${esc(user.role)}</span></div>${button('登出', 'logout', '', 'sidebar-button')}</div></aside><div class="workspace"><header class="topbar"><span>今日日期 <strong><time id="header-clock" datetime="${now.toISOString()}">${formatClock(now)}</time></strong></span></header><main id="main" tabindex="-1"></main><footer>僅供虛構資料操作驗收；LINE 由人工聯繫。</footer></div></div>`;
 
   }
+  const formPausedMessage = '待正式表單串接，既有紀錄僅供查閱。';
   function taskRows(tasks) {
     return tasks.map(t => {
       const href=`#detail/${encodeURIComponent(t.caseId)}/line`;
-      return [personLink(t.caseId,'line'), `<strong class="row-title">${esc(t.visitId && t.type === '回診提醒' ? '提醒回診時間與地點' : t.title)}</strong><small class="cell-sub">${esc(t.type)}</small>`, `<span class="${t.due < data.referenceDate && t.status !== '已處理' ? 'overdue' : ''}">${t.due}</span>`, badge(t.status),
-        `<a class="button secondary compact" href="${href}" data-case-task="${esc(t.id)}">${t.status === '已處理' ? '查看結果' : '處理待辦'}</a>`];
+      const timing=M.taskTiming(t,data.referenceDate);
+      const paused=M.formTaskPaused(t);
+      const dateLabel=timing==='待串接'?'原到期日':timing==='已處理'?'':timing;
+      const dateStyle=timing==='已逾期'?'overdue':timing==='今日到期'?'task-today':'';
+      return [personLink(t.caseId,'line'), `<strong class="row-title">${esc(t.visitId && t.type === '回診提醒' ? '提醒回診時間與地點' : t.title)}</strong><small class="cell-sub">${esc(t.type)}</small>`, `<span class="${dateStyle}">${esc(t.due)}</span>${dateLabel?'<small class="cell-sub '+dateStyle+'">'+esc(dateLabel)+'</small>':''}`, badge(paused?'待串接':t.status),
+        `<a class="button secondary compact" href="${href}" data-case-task="${esc(t.id)}">${paused?'查看紀錄':t.status === '已處理' ? '查看結果' : '處理待辦'}</a>`];
     });
   }
   function home(main) {
-    const overdue = data.tasks.filter(t => t.status !== '已處理' && t.due < data.referenceDate).length;
+    const overdue = data.tasks.filter(t => M.taskTiming(t,data.referenceDate)==='已逾期').length;
+    const paused = data.tasks.filter(M.formTaskPaused).length;
     const unfinished = data.tasks.filter(t => t.status !== '已處理').length;
     const today = data.visits.filter(v => v.date === data.referenceDate && v.status === '已安排').length;
     const recent = data.visits.filter(v => v.date >= data.referenceDate && v.status === '已安排').sort((a,b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`)).slice(0,5);
-    main.innerHTML = heading('工作首頁', '') + `<div class="summary-line dashboard-stats" aria-label="工作摘要">${[['個案總數',data.cases.length,'','#cases'],['未完成待辦',unfinished,overdue ? `逾期 ${overdue} 件` : '', '#notifications'],['今日門診',today,'','#visits']].map(([label,count,hint,href]) => `<a class="summary-item" href="${href}"><span>${label}</span><strong>${count}</strong>${hint ? '<small>'+hint+'</small>' : ''}</a>`).join('')}</div><div id="worklist"></div>` + panel('近期回診',table(['回診日期／時間','個案','狀態','地點'],recent.map(v => [v.date + ' ' + v.time,personLink(v.caseId),badge(M.visitStatus(v,data.referenceDate)),esc(v.location)])),link('全部回診','#visits'));
+    main.innerHTML = heading('工作首頁', '') + `<div class="summary-line dashboard-stats" aria-label="工作摘要">${[['個案總數',data.cases.length,'','#cases'],['未完成待辦',unfinished,[overdue?`逾期 ${overdue} 件`:'',paused?`含暫停 ${paused} 件`:''].filter(Boolean).join(' · '), '#notifications'],['今日門診',today,'','#visits']].map(([label,count,hint,href]) => `<a class="summary-item" href="${href}"><span>${label}</span><strong>${count}</strong>${hint ? '<small>'+hint+'</small>' : ''}</a>`).join('')}</div><div id="worklist"></div>` + panel('近期回診',table(['回診日期／時間','個案','狀態','地點'],recent.map(v => [v.date + ' ' + v.time,personLink(v.caseId),badge(M.visitStatus(v,data.referenceDate)),esc(v.location)])),link('全部回診','#visits'));
     renderTasks();
   }
   function cases(main) {
@@ -267,8 +273,8 @@
   let taskCase = '';
   function renderTasks() {
     const main = document.querySelector('#worklist');
-    const filtered = data.tasks.filter(t => (!taskCase || t.caseId === taskCase) && (taskState === 'all' || (taskState === 'done' ? t.status === '已處理' : t.status !== '已處理')) && (taskType === 'all' || (taskType === 'contact' ? !['表單確認', '回診提醒'].includes(t.type) : t.type === taskType)) && (taskRange === 'all' || (taskRange === 'overdue' ? t.due < data.referenceDate : taskRange === 'today' ? t.due === data.referenceDate : t.due <= data.referenceDate))).sort((a, b) => a.due.localeCompare(b.due));
-    main.innerHTML = panel('工作待辦', `<details class="task-filter-disclosure" ${filtersOpen || taskCase || taskType !== 'all' || taskRange !== 'due' || taskState !== 'pending' ? 'open' : ''}><summary>篩選待辦</summary><div class="filters"><label>個案<select id="task-case"><option value="">全部個案</option>${data.cases.map(c => `<option value="${esc(c.id)}" ${taskCase === c.id ? "selected" : ""}>${esc(c.name)} · ${esc(c.id)}</option>`).join("")}</select></label><label>事項類型<select id="task-type"><option value="all">全部類型</option><option value="contact" ${taskType === 'contact' ? 'selected' : ''}>一般聯繫與回診確認</option>${options(['回診確認', '回診提醒', '表單確認', '一般聯繫'], taskType)}</select></label><label>日期範圍<select id="task-range"><option value="due" ${taskRange === 'due' ? 'selected' : ''}>已到期（含逾期）</option><option value="overdue" ${taskRange === "overdue" ? "selected" : ""}>早於今日</option><option value="today" ${taskRange === 'today' ? 'selected' : ''}>今日到期</option><option value="all" ${taskRange === 'all' ? 'selected' : ''}>全部日期</option></select></label><label>處理狀態<select id="task-state"><option value="pending" ${taskState === 'pending' ? 'selected' : ''}>未完成</option><option value="done" ${taskState === 'done' ? 'selected' : ''}>已處理</option><option value="all" ${taskState === 'all' ? 'selected' : ''}>全部狀態</option></select></label></div></details>` + table(['個案', '待辦事項', '到期日', '狀態', '操作'], taskRows(filtered)), `<span class="count-label">${filtered.length} 件</span>`);
+    const filtered = data.tasks.filter(t => (!taskCase || t.caseId === taskCase) && (taskState === 'all' || (taskState === 'done' ? t.status === '已處理' : t.status !== '已處理')) && (taskType === 'all' || (taskType === 'contact' ? !['表單確認', '回診提醒'].includes(t.type) : t.type === taskType)) && (taskRange === 'all' || (!M.formTaskPaused(t) && (taskRange === 'overdue' ? t.due < data.referenceDate : taskRange === 'today' ? t.due === data.referenceDate : taskRange === 'future' ? t.due > data.referenceDate : t.due <= data.referenceDate)))).sort((a, b) => Number(M.formTaskPaused(a))-Number(M.formTaskPaused(b)) || a.due.localeCompare(b.due));
+    main.innerHTML = panel('工作待辦', `<details class="task-filter-disclosure" ${filtersOpen || taskCase || taskType !== 'all' || taskRange !== 'all' || taskState !== 'pending' ? 'open' : ''}><summary>篩選待辦</summary><div class="filters"><label>個案<select id="task-case"><option value="">全部個案</option>${data.cases.map(c => `<option value="${esc(c.id)}" ${taskCase === c.id ? "selected" : ""}>${esc(c.name)} · ${esc(c.id)}</option>`).join("")}</select></label><label>事項類型<select id="task-type"><option value="all">全部類型</option><option value="contact" ${taskType === 'contact' ? 'selected' : ''}>一般聯繫與回診確認</option>${options(['回診確認', '回診提醒', '表單確認', '一般聯繫'], taskType)}</select></label><label>日期範圍<select id="task-range"><option value="due" ${taskRange === 'due' ? 'selected' : ''}>已到期（含逾期）</option><option value="overdue" ${taskRange === "overdue" ? "selected" : ""}>早於今日</option><option value="today" ${taskRange === 'today' ? 'selected' : ''}>今日到期</option><option value="future" ${taskRange === 'future' ? 'selected' : ''}>尚未到期</option><option value="all" ${taskRange === 'all' ? 'selected' : ''}>全部日期</option></select></label><label>處理狀態<select id="task-state"><option value="pending" ${taskState === 'pending' ? 'selected' : ''}>未完成</option><option value="done" ${taskState === 'done' ? 'selected' : ''}>已處理</option><option value="all" ${taskState === 'all' ? 'selected' : ''}>全部狀態</option></select></label></div></details>` + table(['個案', '待辦事項', '到期日', '狀態', '操作'], taskRows(filtered)), `<span class="count-label">${filtered.length} 件</span>`);
     document.querySelector('.task-filter-disclosure').addEventListener('toggle', e => { filtersOpen = e.currentTarget.open; });
     for (const [id, set] of [['task-case', v => taskCase = v], ['task-type', v => taskType = v], ['task-range', v => taskRange = v], ['task-state', v => taskState = v]]) document.querySelector(`#${id}`).addEventListener('change', e => { set(e.target.value); renderTasks(); document.querySelector(`#${id}`).focus(); });
   }
@@ -353,9 +359,10 @@
       if (i === 3 || i === 4) {
         const done = forms.filter(a => i === 3 ? a.sentDate : a.status === '已確認').length;
         note = forms.length ? done+' / '+forms.length+' 份' : '尚未登錄通知';
-        status = !forms.length ? '待通知' : done === forms.length ? '已處理' : i === 3 ? '待通知' : '待確認';
+        status = !M.formOperationsEnabled ? '待串接' : !forms.length ? '待通知' : done === forms.length ? '已處理' : i === 3 ? '待通知' : '待確認';
         // Form operations live on the same LINE page, not a separate route.
-        action = i===3 ? button('登錄表單通知','new-assessment',id,'secondary compact') : '<span class="small">先登錄通知</span>';
+        action = !M.formOperationsEnabled ? '<span class="small">待串接</span>' : i===3 ? button('登錄表單通知','new-assessment',id,'secondary compact') : '<span class="small">先登錄通知</span>';
+        if(!M.formOperationsEnabled && !forms.length) note='正式表單尚未串接';
       }
       if (i === 5) {
         note = appointment;
@@ -381,12 +388,12 @@
       return taskCount ? link(`尚有 ${taskCount} 件未完成待辦`, '#detail/'+c.id+'/line')
         + '<small class="cell-sub">已結案，請確認剩餘事項</small>' : '<span class="small">已結案</span>';
     }
-    const steps=workflowProgress(c.id);
+    const steps=workflowProgress(c.id).filter(step=>step.status!=='待串接');
     const next=steps.find(step=>step.status!=='已處理');
     const done=steps.filter(step=>step.status==='已處理').length;
     const title=next?.title || '聯繫步驟已完成';
     return link(esc(title),'#detail/'+c.id+'/line')
-      + `<small class="cell-sub">聯繫 ${done} / 5 · 待辦 ${taskCount} 件</small>`;
+      + `<small class="cell-sub">聯繫 ${done} / ${steps.length} · 待辦 ${taskCount} 件</small>`;
   }
   function lineDetail(id) {
     const steps = workflowProgress(id);
@@ -397,19 +404,20 @@
         const sent = index===2;
         const result = forms.map(a=>[
           esc(step.title),
-          badge(sent ? (a.sentDate?'已處理':'待通知') : a.status),
+          badge(!M.formOperationsEnabled && !(sent?a.sentDate:a.status==='已確認') ? '待串接' : sent ? (a.sentDate?'已處理':'待通知') : a.status),
           `<span>${esc(a.name)}</span><small class="cell-sub">${sent?'通知':'確認'}：${esc((sent?a.sentDate:a.confirmedDate)||'尚未登錄')}</small>`,
-          button(sent ? (a.sentDate?'修改通知':'登錄通知') : (a.status==='已確認'?'查看／修改':'確認回覆'), sent?'notify-assessment':'edit-assessment',a.id,'secondary compact')
+          !M.formOperationsEnabled ? button('查看紀錄','view-assessment',a.id,'secondary compact') : button(sent ? (a.sentDate?'修改通知':'登錄通知') : (a.status==='已確認'?'查看／修改':'確認回覆'), sent?'notify-assessment':'edit-assessment',a.id,'secondary compact')
         ]);
-        if (sent) result[result.length-1][3] = '<div class="actions">'+result[result.length-1][3]+button('新增表單通知','new-assessment',id,'quiet compact')+'</div>';
+        if (sent && M.formOperationsEnabled) result[result.length-1][3] = '<div class="actions">'+result[result.length-1][3]+button('新增表單通知','new-assessment',id,'quiet compact')+'</div>';
         return result;
       }
       return [[esc(step.title),badge(step.status),esc(step.note || '—'),step.action]];
     }).flat();
     return panel('LINE 聯繫進度',table(['聯繫事項','處理狀態','相關資訊','操作'],rows)
-      + '<p class="panel-copy small">表單由人工透過官方 LINE 通知及確認，正式填答連結尚未設定。</p>');
+      + '<p class="panel-copy small">表單通知及確認暫停，待正式 LINE／表單串接後啟用；既有紀錄仍可查看。</p>');
   }
   function stageEditor(id,i) {
+    if(!M.formOperationsEnabled && (i===3||i===4)) {toast(formPausedMessage);return;}
     const step = progress(id)[i];
     openEditor(i===1 ? '加入官方 LINE 並發送看診單' : step.title, `<p class="full form-context">${esc(person(id).name)} · ${esc(step.note)}<br>請在官方 LINE 人工操作後登錄。</p>`
       + dateField('date','聯繫日期') + select('status','處理狀態',['待聯繫','等待回覆','已處理'],step.status)
@@ -445,7 +453,17 @@
     next.contacts.push({id:M.uid(),caseId:item.caseId,date:item[key],channel:'官方 LINE（人工）',
       type:stages[stage],status:'已處理',note:item.name,createdBy:actor,createdAt:new Date().toISOString()});
   }
+  function assessmentView(id) {
+    const a=data.assessments.find(item=>item.id===id);
+    if(!a){toast('找不到表單紀錄。');return;}
+    if(dialog.open) dialog.close();
+    previousFocus=document.activeElement;
+    const answers=(a.answers||[]).filter(Boolean);
+    dialog.innerHTML=`<div class="dialog-heading"><h2 id="dialog-title">表單紀錄（唯讀）</h2>${button('關閉','close','','quiet')}</div><div class="task-detail"><p class="form-context">${esc(person(a.caseId)?.name)} · ${esc(a.name)}</p><p class="notice">${formPausedMessage}</p><dl class="details"><div><dt>原表單狀態</dt><dd>${badge(a.status)}</dd></div><div><dt>通知日期</dt><dd>${esc(a.sentDate||'尚未登錄')}</dd></div><div><dt>確認日期</dt><dd>${esc(a.confirmedDate||'尚未登錄')}</dd></div></dl><p class="preserve">${esc(a.note||'無備註')}</p>${answers.length?'<details><summary>既有示範答案</summary>'+answers.map(a=>'<p>'+esc(a)+'</p>').join('')+'</details>':''}</div><div class="dialog-actions">${button('關閉','close','','secondary')}</div>`;
+    dialog.showModal();
+  }
   function assessmentEditor(id, mode='confirm') {
+    if(!M.formOperationsEnabled) {assessmentView(id);return;}
     const a = data.assessments.find(item => item.id === id);
     if (!a) { toast('找不到表單紀錄。'); return; }
     const notifying = mode==='notify';
@@ -482,6 +500,7 @@
       });
   }
   function newAssessment(id) {
+    if(!M.formOperationsEnabled) {toast(formPausedMessage);return;}
     openEditor('登錄表單通知', `<p class="full form-context">${esc(person(id).name)} · ${esc(id)}<br>完成官方 LINE 通知後再登錄。</p>`
       + field('name','表單名稱（必填）','','required maxlength="80"')
       + dateField('sentDate','通知日期')
@@ -506,8 +525,9 @@
   }
   function contactEditor(caseId, taskId) {
     const task = taskId && data.tasks.find(t => t.id === taskId);
-    const tasks = data.tasks.filter(t => t.caseId === caseId && t.status !== '已處理');
-    openEditor('登錄聯繫結果', `<p class="full form-context">${esc(person(caseId).name)} · ${esc(caseId)}</p><label class="full">對應待辦<select name="taskId"><option value="">僅新增聯繫紀錄</option>${tasks.map(t => `<option value="${esc(t.id)}" ${t.id === taskId ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}</select></label>` + dateField('date', '聯繫日期') + select('channel', '聯繫管道', ['官方 LINE（人工）', '電話', '現場', '其他'], '官方 LINE（人工）') + select('type', '聯繫事項', ['回診確認', '回診提醒', '表單確認', '一般聯繫'], task?.type || '一般聯繫') + select('status', '處理結果', ['待聯繫', '等待回覆', '已處理'], task?.status || '待聯繫') + textarea('note', '聯繫內容與結果（必填）', '', true) + '<label class="checkbox full"><input type="checkbox" name="checked">我已完成實際聯繫與處理，才登錄為「已處理」</label><p class="full small">僅傳送訊息但仍需回覆時，請選「等待回覆」。表單待辦須於 LINE 聯繫進度人工確認回覆後完成。</p>', (next, values) => { M.addContact(next, { ...values, caseId }, user.name); return '#detail/'+caseId+'/line'; });
+    if(!M.formOperationsEnabled && M.isFormTask(task)){toast(formPausedMessage);return;}
+    const tasks = data.tasks.filter(t => t.caseId === caseId && t.status !== '已處理' && (M.formOperationsEnabled || !M.isFormTask(t)));
+    openEditor('登錄聯繫結果', `<p class="full form-context">${esc(person(caseId).name)} · ${esc(caseId)}</p><label class="full">對應待辦<select name="taskId"><option value="">僅新增聯繫紀錄</option>${tasks.map(t => `<option value="${esc(t.id)}" ${t.id === taskId ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}</select></label>` + dateField('date', '聯繫日期') + select('channel', '聯繫管道', ['官方 LINE（人工）', '電話', '現場', '其他'], '官方 LINE（人工）') + select('type', '聯繫事項', (M.formOperationsEnabled?['回診確認', '回診提醒', '表單確認', '一般聯繫']:['回診確認', '回診提醒', '一般聯繫']), task?.type || '一般聯繫') + select('status', '處理結果', ['待聯繫', '等待回覆', '已處理'], task?.status || '待聯繫') + textarea('note', '聯繫內容與結果（必填）', '', true) + '<label class="checkbox full"><input type="checkbox" name="checked">我已完成實際聯繫與處理，才登錄為「已處理」</label><p class="full small">僅傳送訊息但仍需回覆時，請選「等待回覆」。表單待辦暫停，待正式串接後啟用。</p>', (next, values) => { M.addContact(next, { ...values, caseId }, user.name); return '#detail/'+caseId+'/line'; });
   }
   function taskEditor(id) {
     const t = data.tasks.find(task => task.id === id);
@@ -516,6 +536,11 @@
     previousFocus = document.activeElement;
     const a = t.assessmentId && data.assessments.find(a => a.id === t.assessmentId);
     const visit = t.visitId && data.visits.find(v => v.id === t.visitId);
+    if(!M.formOperationsEnabled && M.isFormTask(t)) {
+      dialog.innerHTML=`<div class="dialog-heading"><div><p class="eyebrow">${esc(person(t.caseId)?.name)} · ${esc(t.caseId)}</p><h2 id="dialog-title">${esc(t.title)}</h2></div>${button('關閉','close','','quiet')}</div><div class="task-detail"><p class="notice">${formPausedMessage}</p><dl class="details"><div><dt>原到期日</dt><dd>${esc(t.due)}</dd></div><div><dt>原處理狀態</dt><dd>${badge(t.status)}</dd></div></dl><p class="preserve">${esc(t.result||'尚未登錄處理結果。')}</p></div><div class="dialog-actions">${link('查看聯繫進度','#detail/'+t.caseId+'/line','button secondary')}${a?button('查看表單紀錄','view-assessment',a.id,'secondary'):''}</div>`;
+      dialog.showModal();
+      return;
+    }
     dialog.innerHTML = `<div class="dialog-heading"><div><p class="eyebrow">${esc(person(t.caseId).name)} · ${esc(t.caseId)}</p><h2 id="dialog-title">${esc(t.visitId && t.type === '回診提醒' ? '提醒回診時間與地點' : t.title)}</h2></div>${button('關閉', 'close', '', 'quiet')}</div><div class="task-detail"><dl class="details"><div><dt>到期日</dt><dd>${t.due}</dd></div><div><dt>處理狀態</dt><dd>${badge(t.status)}</dd></div></dl>${visit ? `<div class="notice">回診：${visit.date} ${visit.time}<br>地點：${esc(visit.location)}</div>` : ''}<p class="preserve">${esc(t.result || '尚未登錄處理結果。')}</p><p class="small">請人工核對後登錄。此狀態由人工登錄。</p></div><div class="dialog-actions">${link(a ? '查看聯繫進度' : '查看個案', a ? '#detail/'+t.caseId+'/line' : `#detail/${t.caseId}/${visit ? 'visits' : 'overview'}`, 'button secondary')}${t.status === '已處理' ? (a ? button('調整表單狀態', 'task-assessment', a.id, 'secondary') : button('重新開啟', 'reopen', t.id, 'secondary')) : (a ? button('登錄表單確認', 'task-assessment', a.id, 'primary') : button('登錄聯繫結果', 'task-contact', t.caseId, 'primary'))}</div>`;
     dialog.showModal();
   }
@@ -551,7 +576,7 @@
       event.preventDefault(); taskCase = ''; taskType = 'all'; taskRange = 'all'; taskState = 'pending'; renderTasks(); document.querySelector('#worklist').scrollIntoView();
     }
     if (event.target.closest('a[href="#home"]')) {
-      taskCase = ''; taskRange = 'due'; taskState = 'pending'; taskType = 'all'; filtersOpen = false;
+      taskCase = ''; taskRange = 'all'; taskState = 'pending'; taskType = 'all'; filtersOpen = false;
       if (location.hash === '#home') renderTasks();
     }
     const target = event.target.closest('[data-action]');
@@ -587,6 +612,7 @@
     if (action === 'new-visit') visitEditor(id);
     if (action === 'edit-visit') { const v = data.visits.find(v => v.id === id); visitEditor(v.caseId, v.id); }
     if (action === 'new-assessment') newAssessment(id);
+    if (action === 'view-assessment') assessmentView(id);
     if (action === 'notify-assessment') assessmentEditor(id,'notify');
     if (action.startsWith('stage-')) stageEditor(id,Number(action.slice(6)));
     if (action === 'edit-assessment') {
@@ -602,6 +628,7 @@
       location.hash = '#notifications';
     }
     if (action === 'reopen') {
+      if(!M.formOperationsEnabled && M.isFormTask(data.tasks.find(t=>t.id===id))){toast(formPausedMessage);return;}
       dialog.close();
       openEditor('重新開啟待辦', textarea('reason', '重新開啟原因（必填）', '', true), (next, values) => M.reopenTask(next, id, values.reason, user.name));
     }

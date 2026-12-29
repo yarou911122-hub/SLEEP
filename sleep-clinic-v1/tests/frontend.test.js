@@ -47,6 +47,7 @@ function harness(role='系統管理員') {
   const state=context.makeClinicSeed();
   state.visits[0].date='2026-12-30';
   state.tasks[0].due='2026-12-29';
+  state.tasks.push({id:'T6',caseId:'DEMO-003',type:'一般聯繫',title:'未來追蹤事項',due:'2027-01-05',status:'待聯繫',result:''});
   state.visits.push({id:'OLD1',caseId:'DEMO-001',date:'2026-11-01',time:'08:30',location:'已完成門診',status:'已完成'});
   state.visits.push({id:'OLD2',caseId:'DEMO-001',date:'2026-11-02',time:'08:30',location:'已取消門診',status:'已取消'});
   state.visits.push({id:'LATE1',caseId:'DEMO-001',date:'2026-11-03',time:'08:30',location:'逾期待處理門診',status:'已安排'});
@@ -104,7 +105,7 @@ test('查看個案 link routes from list and closes modal on identical hash', as
   assert.equal(h.element('#case-visits').scrolled,true);
 });
 
-test('form notification and confirmation are in LINE only, without fake links', async ()=>{
+test('form operations are paused in LINE and existing data is read-only without fake links',async()=>{
   const h=harness();await h.login();h.location.hash='#assessments';
   assert.equal(h.location.hash,'#cases');
   assert.doesNotMatch(h.element('#app').innerHTML,/href="#assessments"/);
@@ -113,15 +114,16 @@ test('form notification and confirmation are in LINE only, without fake links', 
   const html=h.element('#detail-content').innerHTML;
   assert.match(html,/通知填寫表單/);
   assert.match(html,/確認表單回覆/);
-  assert.match(html,/正式填答連結尚未設定/);
-  assert.doesNotMatch(html,/href="#detail[^"]*assessment|https?:\/\//);
-  await h.click({action:'notify-assessment',id:'A1'});
-  assert.match(h.element('#editor').innerHTML,/已實際通知個案填寫表單/);
-  assert.doesNotMatch(h.element('#editor').innerHTML,/確認日期|表單狀態/);
+  assert.match(html,/待串接/);
+  assert.doesNotMatch(html,/data-action="(?:new-assessment|notify-assessment|edit-assessment)"|https?:\/\//);
+  await h.click({action:'new-assessment',id:'DEMO-001'});
+  assert.equal(h.element('#editor').open,false);
+  await h.click({action:'view-assessment',id:'A1'});
+  assert.match(h.element('#editor').innerHTML,/表單紀錄（唯讀）/);
+  assert.doesNotMatch(h.element('#editor').innerHTML,/<form|<input|<textarea|儲存/);
   h.element('#editor').close();
-  await h.click({action:'edit-assessment',id:'A1'});
-  assert.match(h.element('#editor').innerHTML,/已人工查閱並核對回覆/);
-  assert.doesNotMatch(h.element('#editor').innerHTML,/https?:\/\//);
+  await h.click({action:'notify-assessment',id:'A1'});
+  assert.match(h.element('#editor').innerHTML,/表單紀錄（唯讀）/);
   assert.equal(h.writes,0);
 });
 
@@ -172,11 +174,13 @@ test('one case page shows basic info, active visits and LINE before collapsed hi
   assert.equal(h.element('#detail-content').innerHTML,expected);
   assert.equal(h.writes,0);
 });
-test('existing confirmed form remains visible and editable in LINE without invented questions',async()=>{
+test('existing confirmed form remains visible and read-only in LINE without invented questions',async()=>{
   const h=harness();await h.login();h.location.hash='#line/DEMO-004';
   assert.match(h.element('#detail-content').innerHTML,/已確認/);
-  await h.click({action:'edit-assessment',id:'A3'});
-  assert.match(h.element('#editor').innerHTML,/確認表單回覆/);
+  await h.click({action:'view-assessment',id:'A3'});
+  assert.match(h.element('#editor').innerHTML,/表單紀錄（唯讀）/);
+  assert.match(h.element('#editor').innerHTML,/2026-11-14/);
+  assert.doesNotMatch(h.element('#editor').innerHTML,/<form|儲存/);
   assert.doesNotMatch(h.element('#editor').innerHTML,/近期平均每晚睡多久|約 6 小時/);
   assert.equal(h.writes,0);
 });
@@ -202,7 +206,7 @@ test('only three daily navigation pages and an admin-only settings entry remain'
     assert.equal(h.location.hash,'#cases');
     const cases=h.element('#case-results').innerHTML;
     assert.match(cases,/下一步聯繫／待辦/);
-    assert.match(cases,/聯繫 \d+ \/ 5 · 待辦 \d+ 件/);
+    assert.match(cases,/聯繫 \d+ \/ 3 · 待辦 \d+ 件/);
     assert.match(cases,/逾期回診/);
     const href=cases.match(/href="(#detail\/DEMO-001\/line)">加入官方 LINE 並發送看診單/)[1];
     await h.click({href});
@@ -217,14 +221,15 @@ test('only three daily navigation pages and an admin-only settings entry remain'
 test('homepage task link opens correct case section and existing task dialog in one click',async()=>{
   const h=harness();await h.login();
   const work=h.element('#worklist').innerHTML;
-  const href=work.match(/href="(#detail\/DEMO-001\/line)" data-case-task="T4">處理待辦/)[1];
+  const href=work.match(/href="(#detail\/DEMO-001\/line)" data-case-task="T4">查看紀錄/)[1];
   await h.click({href,taskId:'T4'});
   assert.equal(h.location.hash,href);
   assert.equal(h.element('#case-line').scrolled,true);
   assert.match(h.element('#detail-content').innerHTML,/LINE 聯繫進度/);
   assert.equal(h.element('#editor').open,true);
   assert.match(h.element('#editor').innerHTML,/追蹤睡眠評估填寫情況/);
-  assert.match(h.element('#editor').innerHTML,/登錄表單確認/);
+  assert.match(h.element('#editor').innerHTML,/待正式表單串接/);
+  assert.doesNotMatch(h.element('#editor').innerHTML,/data-action="task-assessment"|data-action="reopen"/);
   h.element('#editor').close();
   h.location.hash='#cases';
   h.location.hash=href;
@@ -263,4 +268,27 @@ test('top bar shows the live clock without the demo storage badge on all pages',
   }
   assert.equal(h.writes,0);
   assert.match(h.element('#app').innerHTML,/僅供虛構資料操作驗收/);
+});
+
+
+test('home defaults to all incomplete tasks and orders actionable urgency before existing paused forms',async()=>{
+  const h=harness();await h.login();
+  const html=h.element('#worklist').innerHTML;
+  assert.match(h.element('#main').innerHTML,/未完成待辦<\/span><strong>5<\/strong>/);
+  assert.match(html,/class="count-label">5 件/);
+  assert.match(html,/value="all" selected>全部日期/);
+  assert.match(html,/已逾期/);
+  assert.match(html,/今日到期/);
+  assert.match(html,/尚未到期/);
+  assert.match(html,/待串接/);
+  const ids=[...html.matchAll(/data-case-task="([^"]+)"/g)].map(m=>m[1]);
+  assert.deepEqual(ids,['T3','T1','T6','T2','T4']);
+  assert.match(h.element('#main').innerHTML,/含暫停 2 件/);
+  const filter=h.element('#task-range');
+  for(const [value,wanted] of [['due',['T3','T1']],['today',['T1']],['future',['T6']],['all',ids]]){
+    filter.listeners.change.at(-1)({target:{value}});
+    const listed=[...h.element('#worklist').innerHTML.matchAll(/data-case-task="([^"]+)"/g)].map(m=>m[1]);
+    assert.deepEqual(listed,wanted);
+  }
+  assert.equal(h.writes,0);
 });

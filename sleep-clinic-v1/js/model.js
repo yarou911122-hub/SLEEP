@@ -152,5 +152,15 @@
     task.status = '待聯繫'; task.result = `重新開啟：${requireText(reason, '重新開啟原因')}`;
     audit(data, actor, task.result, task.caseId);
   }
-  globalThis.ClinicModel = { clone, validate, uid, pending, nextVisit, saveCase, addRecord, saveVisit, saveAssessment, addContact, reopenTask, todayTaipei, visitStatus, checkVisitSchedule };
+  // Until the official LINE/form interface is available, existing form data
+  // is read-only. Keep the original editing logic for the future integration.
+  const formOperationsEnabled = false;
+  const isFormTask = t => Boolean(t && (t.assessmentId || t.type==='表單確認'));
+  const formTaskPaused = t => !formOperationsEnabled && isFormTask(t) && t.status!=='已處理';
+  function taskTiming(t,today=todayTaipei()) {
+    if(t.status==='已處理') return '已處理';
+    if(formTaskPaused(t)) return '待串接';
+    return t.due<today?'已逾期':t.due===today?'今日到期':'尚未到期';
+  }
+  globalThis.ClinicModel = { formOperationsEnabled, isFormTask, formTaskPaused, taskTiming, clone, validate, uid, pending, nextVisit, saveCase, addRecord, saveVisit, saveAssessment, addContact, reopenTask, todayTaipei, visitStatus, checkVisitSchedule };
 })();
