@@ -251,3 +251,16 @@ test('clock ticks each second with Taipei time without rebuilding the active for
   assert.match(h.element('#app').innerHTML,/2026-12-30 00:00:00/);
   assert.equal(h.writes,0);
 });
+
+
+test('top bar shows the live clock without the demo storage badge on all pages',async()=>{
+  const h=harness();await h.login();
+  for(const route of ['#home','#cases','#visits','#settings','#detail/DEMO-001/line']){
+    h.location.hash=route;
+    const header=h.element('#app').innerHTML.match(/<header class="topbar">([\s\S]*?)<\/header>/)[1];
+    assert.match(header,/id="header-clock"/);
+    assert.doesNotMatch(header,/假資料|Neon 保存|demo-label/);
+  }
+  assert.equal(h.writes,0);
+  assert.match(h.element('#app').innerHTML,/僅供虛構資料操作驗收/);
+});
