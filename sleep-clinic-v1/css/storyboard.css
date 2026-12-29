@@ -155,6 +155,21 @@ main.case-compact:not(.login-page) {
   min-height:39px;
 }
 .case-compact .case-detail-flow .panel-heading h2 { font-size:17px; line-height:1.4; }
+/* 個案詳細資料的三個主要區塊：強化分區標頭，保留原本的緊湊間距。 */
+.case-compact .case-detail-flow > .panel > .panel-heading,
+.case-compact .case-detail-flow > .case-section > .panel > .panel-heading {
+  background:#dce6df;
+  box-shadow:inset 4px 0 0 #61806c;
+  border-bottom-color:#c0cec1;
+  border-radius:3px 3px 0 0;
+}
+.case-compact .case-detail-flow > .panel > .panel-heading h2,
+.case-compact .case-detail-flow > .case-section > .panel > .panel-heading h2 {
+  color:#304b3c;
+  font-size:18px;
+  font-weight:700;
+}
+
 .case-compact .case-detail-flow .case-summary > div {
   display:grid;
   grid-template-columns:minmax(72px,max-content) minmax(0,1fr);

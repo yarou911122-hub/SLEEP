@@ -122,9 +122,9 @@ test('API accepts intake metadata but preserves historical records', async()=>{
 
 test('readiness verifies existing database schema and reports only a non-sensitive status',async()=>{
   const h=makeHandler(), before=h.state;
-  assert.deepEqual(await h.ready(),{status:200,body:{ok:true,version:'2.7.4',database:'connected',annotations:{status:'complete'}}});
+  assert.deepEqual(await h.ready(),{status:200,body:{ok:true,version:'2.7.5',database:'connected',annotations:{status:'complete'}}});
   h.setAnnotations('error');
-  assert.deepEqual(await h.ready(),{status:200,body:{ok:true,version:'2.7.4',database:'connected',annotations:{status:'unverified'}}});
+  assert.deepEqual(await h.ready(),{status:200,body:{ok:true,version:'2.7.5',database:'connected',annotations:{status:'unverified'}}});
   for(const state of [null,1,'error']){
     h.setReadiness(state);
     assert.equal((await h.ready()).status,503);

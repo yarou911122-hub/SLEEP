@@ -99,13 +99,13 @@ async function login(req,res) {
 async function readiness(response) {
   try {
     const { rows: [state] } = await pool.query('SELECT schema_version FROM public.sleep_clinic_demo_state WHERE id=1');
-    if (state?.schema_version !== 2) return json(response,503,{ok:false,version:'2.7.4',database:'not-ready'});
+    if (state?.schema_version !== 2) return json(response,503,{ok:false,version:'2.7.5',database:'not-ready'});
     let annotations;
     try { annotations = await dbComments.status(pool); }
     catch { annotations = {status:'unverified'}; }
-    return json(response,200,{ok:true,version:'2.7.4',database:'connected',annotations});
+    return json(response,200,{ok:true,version:'2.7.5',database:'connected',annotations});
   } catch {
-    return json(response,503,{ok:false,version:'2.7.4',database:'unavailable'});
+    return json(response,503,{ok:false,version:'2.7.5',database:'unavailable'});
   }
 }
 
