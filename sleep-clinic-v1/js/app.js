@@ -7,7 +7,7 @@
   function loadState(state) {
     fullState = state;
     const hidden = new Set(state.trashedIds || []);
-    data = { ...state, cases: state.cases.filter(c => !hidden.has(c.id)) };
+    data = { ...state, referenceDate: M.todayTaipei(), cases: state.cases.filter(c => !hidden.has(c.id)) };
     for (const key of ['tasks', 'visits', 'assessments', 'records', 'contacts']) {
       data[key] = state[key].filter(item => !hidden.has(item.caseId));
     }
@@ -29,9 +29,9 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const button = (label, action, id = '', style = '') => `<button type="button" class="${style}" data-action="${action}" data-id="${esc(id)}">${label}</button>`;
   const link = (label, href, style = 'text-link') => `<a class="${style}" href="${href}">${label}</a>`;
-  const badge = status => `<span class="badge ${['已處理', '已確認', '已完成', '追蹤中'].includes(status) ? 'positive' : ['待聯繫', '待填寫', '待初診'].includes(status) ? 'pending' : ''}">${esc(status)}</span>`;
+  const badge = status => `<span class="badge ${['已處理', '已確認', '已完成', '追蹤中'].includes(status) ? 'positive' : ['待聯繫', '待填寫', '待初診', '已逾期', '今日回診'].includes(status) ? 'pending' : ''}">${esc(status)}</span>`;
   const options = (values, selected) => values.map(v => `<option value="${esc(v)}" ${v === selected ? 'selected' : ''}>${esc(v)}</option>`).join('');
-  const dateField = (name, title, value = data.referenceDate, required = true) => `<label>${title}${required ? ' <span class="required">必填</span>' : ''}<input type="date" name="${name}" value="${esc(value)}" ${required ? 'required' : ''}></label>`;
+  const dateField = (name, title, value = M.todayTaipei(), required = true) => `<label>${title}${required ? ' <span class="required">必填</span>' : ''}<input type="date" name="${name}" value="${esc(value)}" ${required ? 'required' : ''}></label>`;
   const field = (name, title, value = '', extra = '') => `<label>${title}<input name="${name}" value="${esc(value)}" ${extra}></label>`;
   const textarea = (name, title, value = '', required = false) => `<label class="full">${title}<textarea name="${name}" rows="4" maxlength="2000" ${required ? 'required' : ''}>${esc(value)}</textarea></label>`;
   const select = (name, title, values, value) => `<label>${title}<select name="${name}">${options(values, value)}</select></label>`;
@@ -39,6 +39,9 @@
   const panel = (title, content, action = '') => `<section class="panel"><div class="panel-heading"><h2>${title}</h2>${action}</div>${content}</section>`;
   const heading = (title, description, action = '') => `<div class="page-heading"><div><p class="eyebrow">睡眠門診個案管理</p><h1>${title}</h1><p>${description}</p></div>${action}</div>`;
   const person = id => data.cases.find(c => c.id === id);
+  const lastMatch = (items, test) => {
+    for (let i = items.length - 1; i >= 0; i--) if (test(items[i])) return items[i];
+  };
   const personLink = id => `${link(esc(person(id)?.name || '找不到個案'), `#detail/${encodeURIComponent(id)}/overview`)}<small class="cell-sub">${esc(id)}</small>`;
   const stamp = value => { const d = new Date(value); return Number.isNaN(+d) ? '—' : d.toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }); };
 
@@ -61,7 +64,7 @@
       body: JSON.stringify({ revision, data: next, reset }),
     });
     revision = result.revision;
-    loadState(next);
+    loadState({ ...next, referenceDate: result.referenceDate || M.todayTaipei() });
   }
   function openEditor(title, content, onSave, saveLabel = '儲存') {
     previousFocus = document.activeElement;
@@ -77,6 +80,7 @@
       submit.disabled = true;
       try {
         const next = M.clone(fullState);
+        next.referenceDate = M.todayTaipei();
         const after = onSave(next, values);
         await persist(next);
         dialog.close();
@@ -130,10 +134,10 @@
   function shell(page) {
     const nav = [['home', '工作首頁'], ['cases', '個案管理'], ['visits', '回診管理'], ['assessments', '評估表單'], ['line','LINE 聯繫管理']];
     if (user.role === '系統管理員') nav.push(['settings', '系統設定']);
-    app.innerHTML = `<div class="app-shell"><aside class="sidebar"><a class="brand" href="#home"><span class="brand-mark">眠</span><div>睡眠門診<small>個案管理系統</small></div></a><p class="nav-label">我的工作區</p><nav aria-label="主要導覽">${nav.map(([key, name]) => `<a href="#${key}" ${key === (page === 'detail' ? 'cases' : page) ? 'class="active" aria-current="page"' : ''}>${name}</a>`).join('')}</nav><div class="sidebar-bottom"><span class="version">V1 · 人工作業原型</span><p>查找個案、完成聯繫，<br>回系統留下處理紀錄。</p><div class="user-block"><strong>${user.name}</strong><span>${user.role}</span></div>${button('登出', 'logout', '', 'sidebar-button')}</div></aside><div class="workspace"><header class="topbar"><span>示範工作日 <strong>${data.referenceDate}</strong></span><span class="demo-label">假資料 · Neon 保存</span></header><main id="main" tabindex="-1"></main><footer>僅供操作驗收。LINE 聯繫須在外部人工完成；「已處理」不代表已讀。<br>請勿輸入真實個資。</footer></div></div>`;
+    app.innerHTML = `<div class="app-shell"><aside class="sidebar"><a class="brand" href="#home"><span class="brand-mark">眠</span><div>睡眠門診<small>個案管理系統</small></div></a><p class="nav-label">我的工作區</p><nav aria-label="主要導覽">${nav.map(([key, name]) => `<a href="#${key}" ${key === (page === 'detail' ? 'cases' : page) ? 'class="active" aria-current="page"' : ''}>${name}</a>`).join('')}</nav><div class="sidebar-bottom"><span class="version">V1 · 人工作業原型</span><p>查找個案、完成聯繫，<br>回系統留下處理紀錄。</p><div class="user-block"><strong>${user.name}</strong><span>${user.role}</span></div>${button('登出', 'logout', '', 'sidebar-button')}</div></aside><div class="workspace"><header class="topbar"><span>今日日期（台灣） <strong>${data.referenceDate}</strong></span><span class="demo-label">假資料 · Neon 保存</span></header><main id="main" tabindex="-1"></main><footer>僅供操作驗收。LINE 聯繫須在外部人工完成；「已處理」不代表已讀。<br>請勿輸入真實個資。</footer></div></div>`;
   }
   function taskRows(tasks) {
-    return tasks.map(t => [personLink(t.caseId), `<strong class="row-title">${esc(t.title)}</strong><small class="cell-sub">${esc(t.type)}</small>`, `<span class="${t.due < data.referenceDate && t.status !== '已處理' ? 'overdue' : ''}">${t.due}</span>`, badge(t.status), button(t.status === '已處理' ? '查看結果' : '處理待辦', 'task', t.id, 'secondary compact')]);
+    return tasks.map(t => [personLink(t.caseId), `<strong class="row-title">${esc(t.visitId && t.type === '回診提醒' ? '提醒回診時間與地點' : t.title)}</strong><small class="cell-sub">${esc(t.type)}</small>`, `<span class="${t.due < data.referenceDate && t.status !== '已處理' ? 'overdue' : ''}">${t.due}</span>`, badge(t.status), button(t.status === '已處理' ? '查看結果' : '處理待辦', 'task', t.id, 'secondary compact')]);
   }
   function home(main) {
     const overdue = data.tasks.filter(t => t.status !== '已處理' && t.due < data.referenceDate).length;
@@ -147,7 +151,7 @@
     const first = total ? counts[0] / total * 100 : 0;
     const second = total ? (counts[0] + counts[1]) / total * 100 : 0;
     const chart = `<div class="case-chart"><div class="donut" role="img" aria-label="個案共 ${total} 人：追蹤中 ${counts[0]} 人、待初診 ${counts[1]} 人、已結案 ${counts[2]} 人" style="--segment-one:${first}%;--segment-two:${second}%"><div><strong>${total}</strong><span>個案總數</span></div></div><ul class="chart-legend">${['追蹤中', '待初診', '已結案'].map((name, i) => `<li><span class="legend-name"><i class="legend-color color-${i}"></i>${name}</span><strong>${counts[i]}</strong></li>`).join('')}</ul></div><p class="chart-note">依目前個案狀態統計，每位個案僅計一次。</p>`;
-    main.innerHTML = heading(`您好，${esc(user.name)}`, `示範工作日 ${data.referenceDate} · ${user.role}`) + `<div class="stats dashboard-stats">${[['個案總數', total, '目前收案人數', '#cases'], ['本月回診', monthVisits, `${month}，不含取消`, '#visits'], ['待確認表單', forms, '尚未人工確認', '#assessments'], ['待辦事項', contacts, `逾期 ${overdue} 件 · 查看全部`, '#notifications']].map(([label, count, hint, href]) => `<a class="stat" href="${href}"><span>${label}</span><strong>${count}</strong><span class="stat-hint">${hint}</span></a>`).join('')}</div><div id="worklist"></div><div class="dashboard-grid">${panel('近期回診名單', table(['回診日期', '個案', '狀態', '備註'], recent.map(v => [v.date + `<small class="cell-sub">${v.time}</small>`, personLink(v.caseId), badge(v.date === data.referenceDate ? '今日回診' : '即將回診'), esc(v.location)])), link('查看全部', '#visits'))}${panel('個案狀態統計', chart)}</div>`;
+    main.innerHTML = heading(`您好，${esc(user.name)}`, `今日日期 ${data.referenceDate} · ${user.role}`) + `<div class="stats dashboard-stats">${[['個案總數', total, '目前收案人數', '#cases'], ['本月回診', monthVisits, `${month}，不含取消`, '#visits'], ['待確認表單', forms, '尚未人工確認', '#assessments'], ['待辦事項', contacts, `逾期 ${overdue} 件 · 查看全部`, '#notifications']].map(([label, count, hint, href]) => `<a class="stat" href="${href}"><span>${label}</span><strong>${count}</strong><span class="stat-hint">${hint}</span></a>`).join('')}</div><div id="worklist"></div><div class="dashboard-grid">${panel('近期回診名單', table(['回診日期', '個案', '狀態', '備註'], recent.map(v => [v.date + `<small class="cell-sub">${v.time}</small>`, personLink(v.caseId), badge(M.visitStatus(v, data.referenceDate)), esc(v.location)])), link('查看全部', '#visits'))}${panel('個案狀態統計', chart)}</div>`;
     renderTasks();
   }
   function cases(main) {
@@ -213,14 +217,14 @@
     });
   }
   function visitTable(items) {
-    return table(['個案', '回診日期／時間', '地點', '狀態', '操作'], [...items].sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`)).map(v => [personLink(v.caseId), `${v.date}<small class="cell-sub">${v.time}</small>`, esc(v.location), badge(v.status), button('修改安排', 'edit-visit', v.id, 'secondary compact')]));
+    return table(['個案', '回診日期／時間', '地點', '狀態', '操作'], [...items].sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`)).map(v => [personLink(v.caseId), `${v.date}<small class="cell-sub">${v.time}</small>`, esc(v.location), badge(M.visitStatus(v, data.referenceDate)), button('修改安排', 'edit-visit', v.id, 'secondary compact')]));
   }
   function recordList(id, lineOnly = false) {
     const rows = [...data.records, ...data.contacts].filter(r => (!id || r.caseId === id) && (Boolean(r.channel?.includes('LINE') || r.kind?.includes('LINE')) === lineOnly)).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
     return `<div class="timeline">${rows.length ? rows.map(r => r.channel ? `<article>${!id ? personLink(r.caseId) : ""}<div class="record-heading"><strong>${r.date} · ${esc(r.channel)}</strong>${badge(r.status)}</div><h3>${esc(r.type)}</h3><p class="preserve">${esc(r.note)}</p><small>${esc(r.createdBy)} · 登錄於 ${stamp(r.createdAt)}</small></article>` : `<article>${!id ? personLink(r.caseId) : ""}<div class="record-heading"><strong>${r.date}</strong><span>${esc(r.kind)}</span></div><p class="preserve">${esc(r.content)}</p>${r.nextDate ? `<p>下次追蹤：${r.nextDate}</p>` : ''}<small>${esc(r.createdBy)} · 登錄於 ${stamp(r.createdAt)}</small></article>`).join('') : '<p class="empty">尚無紀錄。</p>'}</div>`;
   }
   function assessmentTable(items) {
-    return table(['個案／表單', '狀態', '傳送／確認日期', '操作'], items.map(a => [personLink(a.caseId) + `<span class="cell-sub">${esc(a.name)}</span>`, badge(a.status), `傳送：${a.sentDate || '—'}<small class="cell-sub">確認：${a.confirmedDate || '—'}</small>`, `<div class="actions">${button('查看內容與結果', 'view-form', a.id, 'secondary compact')}${button('示範連結', 'copy-assessment', a.id, 'quiet compact')}${button('登錄傳送與確認', 'edit-assessment', a.id, 'secondary compact')}</div>`]));
+    return table(['個案／表單', '狀態', '傳送／確認日期', '操作'], items.map(a => [personLink(a.caseId) + `<span class="cell-sub">${esc(a.name)}</span>`, badge(a.status), `傳送：${a.sentDate || '—'}<small class="cell-sub">確認：${a.confirmedDate || '—'}</small>`, `<div class="actions">${button('查看內容與結果', 'view-form', a.id, 'secondary compact')}${button('連結尚未設定', 'form-link-info', a.id, 'quiet compact')}${button('登錄傳送與確認', 'edit-assessment', a.id, 'secondary compact')}</div>`]));
   }
 
 
@@ -235,10 +239,11 @@
   }
   function settings(main) {
     if (user.role !== '系統管理員') { main.innerHTML = heading('此頁僅供管理員使用', '目前示範角色無法使用系統設定。') + link('返回工作首頁', '#home'); return; }
-    main.innerHTML = heading('系統設定', '管理示範日期、資料重設與操作紀錄。') + panel('示範環境', `<div class="settings-copy"><p>工作日：<strong>${data.referenceDate}</strong></p><p>示範資料保存在 Neon PostgreSQL。登入角色和操作紀錄供示範使用。</p><div class="actions">${button('調整示範工作日', 'date', '', 'secondary')}${button('重設全部假資料', 'reset', '', 'danger')}</div></div>`) + panel('第二階段：尚未啟用', '<div class="panel-copy"><p>LINE API、身分綁定、院內介接、排程與重試均未啟用。</p></div>') + panel('示範操作紀錄', table(['時間（台北）', '示範角色', '操作', '個案'], data.audit.slice(0, 50).map(a => [stamp(a.at), esc(a.actor), esc(a.action), esc(a.caseId || '—')]), '尚無操作紀錄。'));
+    main.innerHTML = heading('系統設定', '管理資料重設與操作紀錄；平台日期依台灣時間自動更新。') + panel('示範環境', `<div class="settings-copy"><p>今日日期（台灣）：<strong>${data.referenceDate}</strong></p><p>示範資料保存在 Neon PostgreSQL。登入角色和操作紀錄供示範使用。</p><div class="actions">${button('重設全部假資料', 'reset', '', 'danger')}</div></div>`) + panel('第二階段：尚未啟用', '<div class="panel-copy"><p>LINE API、身分綁定、院內介接、排程與重試均未啟用。</p></div>') + panel('示範操作紀錄', table(['時間（台北）', '示範角色', '操作', '個案'], data.audit.slice(0, 50).map(a => [stamp(a.at), esc(a.actor), esc(a.action), esc(a.caseId || '—')]), '尚無操作紀錄。'));
   }
   function render() {
     if (!user) { renderLogin(); return; }
+    data.referenceDate = M.todayTaipei();
     const [raw, id, tab] = location.hash.slice(1).split('/');
     const page = ['home', 'cases', 'detail', 'visits', 'assessments', 'settings', 'trash','line'].includes(raw) ? raw : 'home';
     const titles = { line: 'LINE 聯繫管理', trash: '已刪除個案', home: '工作首頁', cases: '個案管理', detail: '個案詳細資料', visits: '回診管理', assessments: '評估表單', settings: '系統設定' };
@@ -291,11 +296,11 @@
     const forms = data.assessments.filter(a => a.caseId === id);
     const tasks = data.tasks.filter(t => t.caseId === id);
     const reminder = visit && tasks.find(t => t.visitId === visit.id && t.type === '回診提醒');
-    const confirmation = tasks.find(t => t.type === '回診確認' && t.status !== '已處理') || (!visit && tasks.findLast(t => t.type === '回診確認'));
+    const confirmation = tasks.find(t => t.type === '回診確認' && t.status !== '已處理') || (!visit && lastMatch(tasks, t => t.type === '回診確認'));
     const appointment = visit ? visit.date + ' ' + visit.time + ' · ' + visit.location : '';
     return stages.map((title,i) => {
       const scope = i === 0 ? '' : slot;
-      const last = data.contacts.findLast(c => c.caseId === id && c.stage === i && c.scope === scope);
+      const last = lastMatch(data.contacts, c => c.caseId === id && c.stage === i && c.scope === scope);
       let status = last?.status || '待聯繫';
       let note = last?.date || '';
       let action = button('登錄', 'stage-'+i, id, 'secondary compact');
@@ -369,7 +374,7 @@
 
 
   function caseEditor(id) {
-    const c = id ? person(id) : { id: !fullState.cases.some(item => item.id === search.trim().toUpperCase().replace(/^(?!DEMO-)/,'DEMO-')) && /^(DEMO-[A-Z0-9-]{1,24}|[0-9]{1,24})$/.test(search.trim().toUpperCase()) ? search.trim().toUpperCase() : '', name: '', enrolled: data.referenceDate, status: '追蹤中', note: '' };
+    const c = id ? person(id) : { id: !fullState.cases.some(item => item.id === search.trim().toUpperCase().replace(/^(?!DEMO-)/,'DEMO-')) && /^(DEMO-[A-Z0-9-]{1,24}|[0-9]{1,24})$/.test(search.trim().toUpperCase()) ? search.trim().toUpperCase() : '', name: '', enrolled: M.todayTaipei(), status: '追蹤中', note: '' };
     const caseNameField = `<div class="case-name"><label for="case-name">姓名（必填）</label>
       <button type="button" data-action="clear-name">清空姓名</button>
       <input id="case-name" type="text" name="name" autocomplete="off" required maxlength="40" value="${esc(c.name)}" placeholder="請使用虛構姓名"></div>`;
@@ -385,8 +390,8 @@
     openEditor('新增追蹤紀錄', `<p class="full form-context">${esc(person(id).name)} · ${esc(id)}</p>` + dateField('date', '追蹤日期') + select('kind', '追蹤方式', ['門診諮詢', '電話追蹤', '其他'], '門診諮詢') + textarea('content', '追蹤內容與結果（必填）', '', true) + dateField('nextDate', '下次追蹤日期（選填）', '', false) + '<p class="small">填寫下次追蹤日期後，會建立一筆一般聯繫待辦。</p>', (next, values) => { M.addRecord(next, { ...values, caseId: id }, user.name); return `#detail/${id}/followup`; });
   }
   function visitEditor(caseId, visitId) {
-    const v = visitId ? data.visits.find(item => item.id === visitId) : { date: data.referenceDate, time: '09:00', location: '', status: '已安排' };
-    openEditor(visitId ? '修改回診安排' : '安排回診', `<p class="full form-context">${esc(person(caseId).name)} · ${esc(caseId)}</p>` + dateField('date', '回診日期', v.date) + field('time', '回診時間（必填）', v.time, 'type="time" required') + field('location', '回診地點（必填）', v.location, 'required maxlength="80"') + select('status', '回診狀態', ['已安排', '已完成', '已取消'], v.status) + '<p class="full small">安排回診會建立前一天的提醒；時間或地點異動會重新開啟提醒。完成或取消回診會關閉對應提醒。</p>', (next, values) => { M.saveVisit(next, { ...values, caseId }, user.name, visitId); return `#detail/${caseId}/visits`; });
+    const v = visitId ? data.visits.find(item => item.id === visitId) : { date: M.todayTaipei(), time: '09:00', location: '', status: '已安排' };
+    openEditor(visitId ? '修改回診安排' : '安排回診', `<p class="full form-context">${esc(person(caseId).name)} · ${esc(caseId)}</p>` + dateField('date', '回診日期', v.date) + field('time', '回診時間（必填）', v.time, 'type="time" required') + field('location', '回診地點（必填）', v.location, 'required maxlength="80"') + select('status', '回診狀態', ['已安排', '已完成', '已取消'], v.status) + '<p class="full small">已安排的回診不能新增或改到過去日期；補登歷史紀錄請選「已完成」或「已取消」。安排回診會建立前一天的提醒；時間或地點異動會重新開啟提醒。完成或取消回診會關閉對應提醒。</p>', (next, values) => { M.saveVisit(next, { ...values, caseId }, user.name, visitId); return `#detail/${caseId}/visits`; });
   }
   function assessmentEditor(id) {
     const a = data.assessments.find(item => item.id === id);
@@ -421,12 +426,25 @@
     previousFocus = document.activeElement;
     const a = t.assessmentId && data.assessments.find(a => a.id === t.assessmentId);
     const visit = t.visitId && data.visits.find(v => v.id === t.visitId);
-    dialog.innerHTML = `<div class="dialog-heading"><div><p class="eyebrow">${esc(person(t.caseId).name)} · ${esc(t.caseId)}</p><h2 id="dialog-title">${esc(t.title)}</h2></div>${button('關閉', 'close', '', 'quiet')}</div><div class="task-detail"><dl class="details"><div><dt>到期日</dt><dd>${t.due}</dd></div><div><dt>處理狀態</dt><dd>${badge(t.status)}</dd></div></dl>${visit ? `<div class="notice">回診：${visit.date} ${visit.time}<br>地點：${esc(visit.location)}</div>` : ''}<p class="preserve">${esc(t.result || '尚未登錄處理結果。')}</p><p class="small">請人工核對後登錄。此狀態由人工登錄。</p></div><div class="dialog-actions">${link('查看個案', `#detail/${t.caseId}/${a ? 'assessment' : 'contact'}`, 'button secondary')}${t.status === '已處理' ? (a ? button('調整表單狀態', 'task-assessment', a.id, 'secondary') : button('重新開啟', 'reopen', t.id, 'secondary')) : (a ? button('登錄表單確認', 'task-assessment', a.id, 'primary') : button('登錄聯繫結果', 'task-contact', t.caseId, 'primary'))}</div>`;
+    dialog.innerHTML = `<div class="dialog-heading"><div><p class="eyebrow">${esc(person(t.caseId).name)} · ${esc(t.caseId)}</p><h2 id="dialog-title">${esc(t.visitId && t.type === '回診提醒' ? '提醒回診時間與地點' : t.title)}</h2></div>${button('關閉', 'close', '', 'quiet')}</div><div class="task-detail"><dl class="details"><div><dt>到期日</dt><dd>${t.due}</dd></div><div><dt>處理狀態</dt><dd>${badge(t.status)}</dd></div></dl>${visit ? `<div class="notice">回診：${visit.date} ${visit.time}<br>地點：${esc(visit.location)}</div>` : ''}<p class="preserve">${esc(t.result || '尚未登錄處理結果。')}</p><p class="small">請人工核對後登錄。此狀態由人工登錄。</p></div><div class="dialog-actions">${link('查看個案', `#detail/${t.caseId}/${a ? 'assessment' : 'contact'}`, 'button secondary')}${t.status === '已處理' ? (a ? button('調整表單狀態', 'task-assessment', a.id, 'secondary') : button('重新開啟', 'reopen', t.id, 'secondary')) : (a ? button('登錄表單確認', 'task-assessment', a.id, 'primary') : button('登錄聯繫結果', 'task-contact', t.caseId, 'primary'))}</div>`;
     dialog.showModal();
   }
 
   document.addEventListener('click', async event => {
     if (saving) return;
+    const caseAnchor = event.target.closest('a[href^="#detail/"]');
+    if (caseAnchor && user && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      const href = caseAnchor.getAttribute('href');
+      if (dialog.open) dialog.close();
+      if (location.hash === href) {
+        render();
+        document.querySelector('#main')?.focus();
+      } else {
+        location.hash = href;
+      }
+      return;
+    }
     // 首頁摘要顯示所有未完成待辦，進入時同步清除舊篩選。
     const summary = event.target.closest('.dashboard-stats a');
     if (summary?.getAttribute('href') === '#notifications') {
@@ -490,18 +508,14 @@
       dialog.close();
       openEditor('重新開啟待辦', textarea('reason', '重新開啟原因（必填）', '', true), (next, values) => M.reopenTask(next, id, values.reason, user.name));
     }
-    if (action === 'copy-assessment') {
-      const url = `https://example.invalid/sleep-form/${encodeURIComponent(id)}`;
+    if (action === 'form-link-info') {
+      const assessment = data.assessments.find(item => item.id === id);
+      if (!assessment) { toast('找不到評估表單，請重新選取。'); return; }
       previousFocus = document.activeElement;
-      dialog.innerHTML = `<div class="dialog-heading"><h2 id="dialog-title">表單連結示意</h2>${button('關閉', 'close', '', 'quiet')}</div><div class="task-detail"><p>這是無法填答的佔位連結，不含個案識別碼；正式表單尚待確認。</p><label>可選取複製<input readonly value="${url}" id="demo-url"></label><p class="small">複製不會更改傳送或填寫狀態。請勿傳給真實個案。</p></div><div class="dialog-actions">${button('複製示範連結', 'copy-url', '', 'primary')}</div>`;
+      dialog.innerHTML = `<div class="dialog-heading"><h2 id="dialog-title">表單連結尚未設定</h2>${button('關閉', 'close', '', 'quiet')}</div><div class="task-detail"><p>${esc(assessment.name)}</p><p>此表單尚未提供正式填答網址。目前只支援人工登錄表單狀態與結果；正式連結須確認後才能提供。</p></div><div class="dialog-actions">${button('關閉', 'close', '', 'secondary')}</div>`;
       dialog.showModal();
+      return;
     }
-    if (action === 'copy-url') {
-      const input = document.querySelector('#demo-url'); input.select();
-      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(input.value).then(() => toast('已複製示範連結，表單狀態沒有變更。')).catch(() => toast('請按 Ctrl+C 手動複製已選取的連結。'));
-      else toast('請按 Ctrl+C 手動複製已選取的連結。');
-    }
-    if (user.role === '系統管理員' && action === 'date') openEditor('調整示範工作日', dateField('date', '工作日') + '<p class="full small">只改變首頁日期與到期判斷，既有紀錄日期不變。</p>', (next, values) => { next.referenceDate = values.date; });
     if (user.role === '系統管理員' && action === 'reset') {
       previousFocus = document.activeElement;
       dialog.innerHTML = `<div class="dialog-heading"><h2 id="dialog-title">重設全部假資料？</h2></div><div class="task-detail"><p>此操作會重設四位示範個案及所有追蹤、回診、表單、待辦和聯繫紀錄。額外新增的個案基本資料仍保留。其他網站資料不受影響。</p><p id="reset-error" class="form-error" role="alert"></p></div><div class="dialog-actions">${button('取消', 'close', '', 'secondary')}${button('確認重設', 'confirm-reset', '', 'danger')}</div>`;
@@ -520,5 +534,15 @@
     }
   });
   window.addEventListener('hashchange', () => { if (saving) return; if (dialog.open) dialog.close(); render(); document.querySelector('#main')?.focus(); });
+  // Refresh every 30 seconds and on returning to the tab. Avoid tearing down
+  // an in-progress form; the save path validates against the current date too.
+  function refreshDate() {
+    if (!user || saving || dialog.open || data.referenceDate === M.todayTaipei()) return;
+    render();
+  }
+  window.setInterval(refreshDate, 30000);
+  window.addEventListener('focus', refreshDate);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshDate(); });
+  dialog.addEventListener('close', refreshDate);
   render();
 })();
