@@ -122,9 +122,9 @@ test('API accepts intake metadata but preserves historical records', async()=>{
 
 test('readiness verifies existing database schema and reports only a non-sensitive status',async()=>{
   const h=makeHandler(), before=h.state;
-  assert.deepEqual(await h.ready(),{status:200,body:{ok:true,version:'2.7.3',database:'connected',annotations:{status:'complete'}}});
+  assert.deepEqual(await h.ready(),{status:200,body:{ok:true,version:'2.7.4',database:'connected',annotations:{status:'complete'}}});
   h.setAnnotations('error');
-  assert.deepEqual(await h.ready(),{status:200,body:{ok:true,version:'2.7.3',database:'connected',annotations:{status:'unverified'}}});
+  assert.deepEqual(await h.ready(),{status:200,body:{ok:true,version:'2.7.4',database:'connected',annotations:{status:'unverified'}}});
   for(const state of [null,1,'error']){
     h.setReadiness(state);
     assert.equal((await h.ready()).status,503);
@@ -166,4 +166,43 @@ test('paused forms reject direct API edits to assessments, associated tasks and 
   assert.deepEqual(h.state.assessments,original.assessments);
   assert.deepEqual(h.state.tasks,original.tasks);
   assert.deepEqual(h.state.contacts,original.contacts);
+});
+
+test('API requires closure acknowledgement where work remains and leaves visits and tasks intact',async()=>{
+  const h=makeHandler(),before=h.state,data=h.state,c=data.cases[0];
+  c.status='已結案';
+  let result=await h.request('PUT',{revision:1,data});
+  assert.equal(result.status,400);
+  assert.match(result.body.error,/請確認結案/);
+  assert.deepEqual(h.state,before);
+  assert.equal(h.writes,0);
+  result=await h.request('PUT',{revision:1,data,confirmedClosures:[c.id]});
+  assert.equal(result.status,200);
+  assert.equal(h.state.cases[0].status,'已結案');
+  assert.deepEqual(h.state.visits,before.visits);
+  assert.deepEqual(h.state.tasks,before.tasks);
+});
+
+test('API rejects duplicate newly scheduled same-case visits even if requests bypass the form',async()=>{
+  const h=makeHandler(),data=h.state;
+  const slot={caseId:data.cases[0].id,date:'2027-01-05',time:'08:00',location:'虛構門診',status:'已安排'};
+  data.visits.push({...slot,id:'NEW-1'},{...slot,id:'NEW-2'});
+  const result=await h.request('PUT',{revision:1,data});
+  assert.equal(result.status,400);
+  assert.match(result.body.error,/相同日期及時間/);
+  assert.equal(h.writes,0);
+  data.visits.at(-1).caseId=data.cases[1].id;
+  assert.equal((await h.request('PUT',{revision:1,data})).status,200);
+});
+
+test('API accepts a new booking in a formerly cancelled slot and rejects re-opening a conflicting cancellation',async()=>{
+  const h=makeHandler(),data=h.state;
+  const slot={caseId:data.cases[0].id,date:'2027-01-05',time:'09:00',location:'虛構門診',status:'已安排'};
+  data.visits.push({...slot,id:'CANCELLED',status:'已取消'},{...slot,id:'BOOKED'});
+  assert.equal((await h.request('PUT',{revision:1,data})).status,200);
+  const next=h.state;next.visits.find(v=>v.id==='CANCELLED').status='已安排';
+  const result=await h.request('PUT',{revision:2,data:next});
+  assert.equal(result.status,400);
+  assert.match(result.body.error,/相同日期及時間/);
+  assert.equal(h.writes,1);
 });

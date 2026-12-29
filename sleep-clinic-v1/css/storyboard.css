@@ -207,3 +207,7 @@ main.case-compact:not(.login-page) {
 }
 
 .task-today{color:#77561f;font-weight:600}
+
+.closure-warning{border-left-color:#a47f43;background:#f4eee1;color:#5b482a}
+.closure-warning[hidden]{display:none}
+.closure-warning p{margin:6px 0}

@@ -63,12 +63,12 @@
     if (!response.ok) throw Error(result.error);
     return result;
   }
-  async function persist(next, reset = false) {
+  async function persist(next, reset = false, confirmedClosures = []) {
     if (!M.validate(next)) throw Error('資料檢核未通過，請確認日期與欄位。輸入內容已保留。');
     const result = await requestState({
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ revision, data: next, reset }),
+      body: JSON.stringify({ revision, data: next, reset, confirmedClosures }),
     });
     revision = result.revision;
     loadState({ ...next, referenceDate: result.referenceDate || M.todayTaipei() });
@@ -89,11 +89,12 @@
         const next = M.clone(fullState);
         next.referenceDate = M.todayTaipei();
         const after = onSave(next, values);
-        await persist(next);
+        const route=typeof after==='string'?after:after?.route;
+        await persist(next,false,after?.confirmedClosures||[]);
         dialog.close();
         // The save has completed; allow the destination route to render.
         saving = false;
-        if (typeof after === 'string' && location.hash !== after) location.hash = after;
+        if (typeof route === 'string' && location.hash !== route) location.hash = route;
         else render();
         toast('已儲存至 Neon，相關清單與摘要已更新。');
       } catch (error) {
@@ -432,20 +433,39 @@
   function caseEditor(id) {
     const c = id ? person(id) : { id: !fullState.cases.some(item => item.id === search.trim().toUpperCase().replace(/^(?!DEMO-)/,'DEMO-')) && /^(DEMO-[A-Z0-9-]{1,24}|[0-9]{1,24})$/.test(search.trim().toUpperCase()) ? search.trim().toUpperCase() : '', name: '', enrolled: M.todayTaipei(), status: '追蹤中', note: '' };
     const p = id ? data.caseDetails?.[id] || {} : {caseType:'睡眠健康 SHE'};
+    const remaining=id?M.closurePending(fullState,id):{visits:0,tasks:0,paused:0};
+    const warnClosure=id && c.status!=='已結案' && (remaining.visits||remaining.tasks);
+    const closureWarning=warnClosure?`<div id="closure-warning" class="full notice closure-warning" hidden><strong>結案前請確認</strong><p>仍有 ${remaining.visits} 筆未完成回診、${remaining.tasks} 件未完成待辦${remaining.paused?'（含 '+remaining.paused+' 件待串接）':''}。</p><p>結案不會取消回診、關閉待辦或刪除資料。</p><label class="checkbox"><input type="checkbox" name="confirmClose" disabled>我已確認並保留上述未完成事項</label></div>`:'';
     const caseNameField = `<div class="case-name"><label for="case-name">姓名（必填）</label>
       <button type="button" data-action="clear-name">清空姓名</button>
       <input id="case-name" type="text" name="name" autocomplete="off" required maxlength="40" value="${esc(c.name)}" placeholder="請使用虛構姓名"></div>`;
-    openEditor(id ? '編輯基本資料' : '手動收案', field('id', '模擬病歷號（必填）', c.id, `required maxlength="29" placeholder="例如 100001" ${id ? 'readonly' : ''}`) + caseNameField + (id ? '' : '<p id="lookup-note" class="full small" role="status"></p>') + dateField('enrolled', '收案日期', c.enrolled) + `<label>個案類別<select name="caseType"><option value="" ${p.caseType ? '' : 'selected'}>尚未設定</option><option value="睡眠健康 SHE" ${p.caseType==='睡眠健康 SHE' ? 'selected' : ''}>睡眠健康 SHE</option></select></label>` + field('caseManager','負責個管師（選填）',p.caseManager || '', 'maxlength="80" placeholder="請輸入虛構姓名"') + dateField('consultationDate','諮詢日期（選填）',p.consultationDate || '',false) + select('status', '個案狀態', ['待初診', '追蹤中', '已結案'], c.status) + textarea('note', '管理備註', c.note), (next, values) => {
+    openEditor(id ? '編輯基本資料' : '手動收案', field('id', '模擬病歷號（必填）', c.id, `required maxlength="29" placeholder="例如 100001" ${id ? 'readonly' : ''}`) + caseNameField + (id ? '' : '<p id="lookup-note" class="full small" role="status"></p>') + dateField('enrolled', '收案日期', c.enrolled) + `<label>個案類別<select name="caseType"><option value="" ${p.caseType ? '' : 'selected'}>尚未設定</option><option value="睡眠健康 SHE" ${p.caseType==='睡眠健康 SHE' ? 'selected' : ''}>睡眠健康 SHE</option></select></label>` + field('caseManager','負責個管師（選填）',p.caseManager || '', 'maxlength="80" placeholder="請輸入虛構姓名"') + dateField('consultationDate','諮詢日期（選填）',p.consultationDate || '',false) + select('status', '個案狀態', ['待初診', '追蹤中', '已結案'], c.status) + closureWarning + textarea('note', '管理備註', c.note), (next, values) => {
       const raw = values.id.trim().toUpperCase();
       if (!id && !/^(?:[0-9]{1,24}|DEMO-[A-Z0-9-]{1,24})$/.test(raw)) throw Error('請填數字病歷號或 DEMO- 開頭的示範編號。');
       values.id = raw.startsWith('DEMO-') ? raw : 'DEMO-' + raw;
-      return `#detail/${M.saveCase(next, values, user.name, id)}/overview`;
+      const savedId=M.saveCase(next,values,user.name,id);
+      return {route:`#detail/${savedId}/overview`,confirmedClosures:warnClosure&&values.status==='已結案'&&values.confirmClose==='on'?[savedId]:[]};
     }, id ? '儲存' : '確認收案');
     if (!id) bindChartLookup();
+    if(warnClosure){
+      const form=document.querySelector('#edit-form');
+      const status=form.elements.namedItem('status');
+      const confirm=form.elements.namedItem('confirmClose');
+      const warning=form.querySelector('#closure-warning');
+      function updateClosure(){
+        const closing=status.value==='已結案';
+        warning.hidden=!closing;
+        confirm.disabled=!closing;
+        confirm.required=closing;
+        if(!closing) confirm.checked=false;
+      }
+      status.addEventListener('change',updateClosure);
+      updateClosure();
+    }
   }
   function visitEditor(caseId, visitId) {
     const v = visitId ? data.visits.find(item => item.id === visitId) : { date: M.todayTaipei(), time: '09:00', location: '', status: '已安排' };
-    openEditor(visitId ? '修改回診安排' : '安排回診', `<p class="full form-context">${esc(person(caseId).name)} · ${esc(caseId)}</p>` + dateField('date', '回診日期', v.date) + field('time', '回診時間（必填）', v.time, 'type="time" required') + field('location', '回診地點（必填）', v.location, 'required maxlength="80"') + select('status', '回診狀態', ['已安排', '已完成', '已取消'], v.status) + '<p class="full small">已安排的回診不能新增或改到過去日期；補登歷史紀錄請選「已完成」或「已取消」。安排回診會建立前一天的提醒；時間或地點異動會重新開啟提醒。完成或取消回診會關閉對應提醒。</p>', (next, values) => { M.saveVisit(next, { ...values, caseId }, user.name, visitId); return `#detail/${caseId}/visits`; });
+    openEditor(visitId ? '修改回診安排' : '安排回診', `<p class="full form-context">${esc(person(caseId).name)} · ${esc(caseId)}</p>` + dateField('date', '回診日期', v.date) + field('time', '回診時間（必填）', v.time, 'type="time" required') + field('location', '回診地點（必填）', v.location, 'required maxlength="80"') + select('status', '回診狀態', ['已安排', '已完成', '已取消'], v.status) + '<p class="full small">已安排的回診不能新增或改到過去日期；補登歷史紀錄請選「已完成」或「已取消」。安排回診會建立前一天的提醒；時間或地點異動會重新開啟提醒。完成或取消回診會關閉對應提醒。相同個案、日期及時間的未取消回診不可重複建立。</p>', (next, values) => { M.saveVisit(next, { ...values, caseId }, user.name, visitId); return `#detail/${caseId}/visits`; });
   }
   function recordFormContact(next, item, key, actor) {
     if (!item[key]) return;

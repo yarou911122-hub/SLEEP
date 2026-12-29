@@ -99,13 +99,13 @@ async function login(req,res) {
 async function readiness(response) {
   try {
     const { rows: [state] } = await pool.query('SELECT schema_version FROM public.sleep_clinic_demo_state WHERE id=1');
-    if (state?.schema_version !== 2) return json(response,503,{ok:false,version:'2.7.3',database:'not-ready'});
+    if (state?.schema_version !== 2) return json(response,503,{ok:false,version:'2.7.4',database:'not-ready'});
     let annotations;
     try { annotations = await dbComments.status(pool); }
     catch { annotations = {status:'unverified'}; }
-    return json(response,200,{ok:true,version:'2.7.3',database:'connected',annotations});
+    return json(response,200,{ok:true,version:'2.7.4',database:'connected',annotations});
   } catch {
-    return json(response,503,{ok:false,version:'2.7.3',database:'unavailable'});
+    return json(response,503,{ok:false,version:'2.7.4',database:'unavailable'});
   }
 }
 
@@ -160,8 +160,17 @@ async function handleState(request, response, admin) {
       if(!globalThis.ClinicModel.formOperationsEnabled && !formRecordsUnchanged(before.data,next)) return {formPaused:true};
       const originalVisits = new Map(before.data.visits.map(visit => [visit.id, visit]));
       try {
-        for (const visit of next.visits) globalThis.ClinicModel.checkVisitSchedule(visit, originalVisits.get(visit.id), next.referenceDate);
+        for (const visit of next.visits) {
+          const old=originalVisits.get(visit.id);
+          globalThis.ClinicModel.checkVisitSchedule(visit, old, next.referenceDate);
+          globalThis.ClinicModel.checkVisitDuplicate(visit,old,next.visits);
+        }
       } catch (error) { return {invalidVisit: error.message}; }
+      const originalCases=new Map(before.data.cases.map(c=>[c.id,c.status]));
+      const confirmations=new Set(Array.isArray(input.confirmedClosures)?input.confirmedClosures:[]);
+      try {
+        for(const c of next.cases) globalThis.ClinicModel.checkCaseClosure(next,c.id,originalCases.get(c.id),c.status,confirmations.has(c.id));
+      } catch(error) {return {invalidClosure:error.message};}
     }
     for(const key of ['cases','tasks','assessments','contacts','records','visits','audit']){
       const ids=new Set(next[key].map(row=>row.id));
@@ -173,6 +182,7 @@ async function handleState(request, response, admin) {
     return { ...result.rows[0], referenceDate: next.referenceDate };
   });
   if (saved?.formPaused) return json(response,403,{error:'表單功能暫停，待正式串接後啟用；既有紀錄仍可查閱。'});
+  if (saved?.invalidClosure) return json(response,400,{error:saved.invalidClosure});
   if (saved?.invalidVisit) return json(response, 400, {error: saved.invalidVisit});
   if (saved?.denied) return json(response,403,{error:'僅限系統管理員。'});
   if (!saved) return json(response, 409, { error: '其他視窗已更新資料。請先保留輸入內容，重新整理後再操作。' });

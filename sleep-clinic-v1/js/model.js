@@ -30,6 +30,30 @@
       throw Error('回診日期早於今天，請改選今日或未來日期；若為歷史紀錄，請選擇已完成或已取消。');
     }
   }
+  // Stop new duplicate appointments, but do not invalidate existing legacy
+  // rows, cancelled history or a legitimate reschedule after cancellation.
+  function checkVisitDuplicate(visit, original, visits) {
+    if (visit.status==='已取消') return;
+    const sameSlot=v=>v.caseId===visit.caseId && v.date===visit.date && v.time===visit.time;
+    if(original && original.status!=='已取消' && sameSlot(original)) return;
+    if(visits.some(v=>v.id!==visit.id && v.status!=='已取消' && sameSlot(v))) {
+      throw Error('此個案已有相同日期及時間的回診紀錄，請修改既有安排，勿重複建立。');
+    }
+  }
+
+  function closurePending(data, id) {
+    const visits=data.visits.filter(v=>v.caseId===id && v.status==='已安排').length;
+    const tasks=data.tasks.filter(t=>t.caseId===id && t.status!=='已處理');
+    return {visits,tasks:tasks.length,paused:tasks.filter(formTaskPaused).length};
+  }
+  function checkCaseClosure(data,id,oldStatus,newStatus,confirmed) {
+    if(newStatus!=='已結案'||oldStatus==='已結案') return false;
+    const remaining=closurePending(data,id);
+    if(!(remaining.visits||remaining.tasks)) return false;
+    if(confirmed!==true) throw Error(`此個案仍有 ${remaining.visits} 筆未完成回診、${remaining.tasks} 件未完成待辦，請確認結案後仍保留這些事項。`);
+    return true;
+  }
+
   const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
   const requireText = (value, label) => { if (typeof value !== 'string' || !value.trim()) throw Error(`請填寫${label}。`); return value.trim(); };
   const uid = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -69,6 +93,7 @@
     if (!validDate(values.enrolled)) throw Error('請填寫有效的收案日期。');
     if (!['待初診', '追蹤中', '已結案'].includes(values.status)) throw Error('請選擇有效的個案狀態。');
     if (!existingId && data.cases.some(c => c.id.toUpperCase() === id)) throw Error('這個識別碼已存在，請取消並開啟既有個案。');
+    const acknowledged=checkCaseClosure(data,id,data.cases.find(c=>c.id===id)?.status,values.status,values.confirmClose==='on');
     const previous = data.caseDetails?.[id] || {};
     const profile = {
       caseType: values.caseType ?? (previous.caseType || (existingId ? '' : '睡眠健康 SHE')),
@@ -83,7 +108,7 @@
     if (existingId) { caseExists(data, existingId); Object.assign(data.cases.find(c => c.id === id), item); }
     else data.cases.push(item);
     data.caseDetails = { ...(data.caseDetails || {}), [id]: profile };
-    audit(data, actor, existingId ? '編輯基本資料' : '建立個案', id);
+    audit(data, actor, acknowledged ? '確認結案（保留未完成事項）' : existingId ? '編輯基本資料' : '建立個案', id);
     return id;
   }
   function addRecord(data, values, actor) {
@@ -104,6 +129,7 @@
     const old = existingId && data.visits.find(v => v.id === existingId && v.caseId === values.caseId);
     if (existingId && !old) throw Error('找不到回診安排。');
     checkVisitSchedule(item, old, todayTaipei());
+    checkVisitDuplicate(item,old,data.visits);
     if (existingId) {
       const changed = old.date !== item.date || old.time !== item.time || old.location !== item.location || old.status !== '已安排';
       Object.assign(old, item);
@@ -162,5 +188,5 @@
     if(formTaskPaused(t)) return '待串接';
     return t.due<today?'已逾期':t.due===today?'今日到期':'尚未到期';
   }
-  globalThis.ClinicModel = { formOperationsEnabled, isFormTask, formTaskPaused, taskTiming, clone, validate, uid, pending, nextVisit, saveCase, addRecord, saveVisit, saveAssessment, addContact, reopenTask, todayTaipei, visitStatus, checkVisitSchedule };
+  globalThis.ClinicModel = { formOperationsEnabled, isFormTask, formTaskPaused, taskTiming, clone, validate, uid, pending, nextVisit, saveCase, addRecord, saveVisit, saveAssessment, addContact, reopenTask, todayTaipei, visitStatus, checkVisitSchedule, checkVisitDuplicate, closurePending, checkCaseClosure };
 })();

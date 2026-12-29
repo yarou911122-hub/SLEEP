@@ -9,7 +9,7 @@ const path = require('node:path');
 
 function harness(role='系統管理員') {
   const nodes = new Map(), events = {}, windowEvents = {}, ticks = [];
-  let clock = Date.parse('2026-12-29T01:00:00Z'), hash = '#home', writes = 0;
+  let clock = Date.parse('2026-12-29T01:00:00Z'), hash = '#home', writes = 0, formValues={}, lastPut;
   class SimDate extends Date {
     constructor(...args) { super(...(args.length ? args : [clock])); }
     static now() { return clock; }
@@ -34,10 +34,10 @@ function harness(role='系統管理員') {
   const context = vm.createContext({document,location,Date:SimDate,Intl,crypto:globalThis.crypto,console,
     setInterval(fn){ticks.push(fn);},setTimeout(){return 1;},clearTimeout(){},
     addEventListener(name,fn){(windowEvents[name] ||= []).push(fn);},
-    FormData:class {constructor(){return [['account','demo_admin'],['password','virtual-test-only']];}},
+    FormData:class {constructor(form){return form===element('#edit-form')?Object.entries(formValues):[['account','demo_admin'],['password','virtual-test-only']];}},
     fetch:async (url,opts)=>{
       if (url==='/api/login') return {ok:true,json:async()=>({token:'mock',user:{name:'測試人員',role}})};
-      if (opts?.method==='PUT') {writes++; throw Error('Unexpected API write');}
+      if (opts?.method==='PUT') {writes++; lastPut=JSON.parse(opts.body); throw Error('Mock API blocked write');}
       return {ok:true,json:async()=>({revision:1,data:state})};
     }
   });
@@ -53,7 +53,8 @@ function harness(role='系統管理員') {
   state.visits.push({id:'LATE1',caseId:'DEMO-001',date:'2026-11-03',time:'08:30',location:'逾期待處理門診',status:'已安排'});
   state.contacts.push({id:'LC1',caseId:'DEMO-001',date:'2026-11-15',channel:'官方 LINE（人工）',type:'測試舊聯繫',status:'已處理',note:'舊聯繫內容',createdAt:'2026-11-15T00:00:00Z',createdBy:'測試人員'});
   run('app.js');
-  return {element,location,ticks, get writes(){return writes;}, setTime(value){clock=Date.parse(value);},
+  return {element,location,ticks, get writes(){return writes;},get lastPut(){return lastPut;},
+    async submitEditor(values){formValues=values;const form=element('#edit-form');await form.listeners.submit.at(-1)({preventDefault(){},currentTarget:form});}, setTime(value){clock=Date.parse(value);},
     async login(){await element('#login-form').listeners.submit[0]({preventDefault(){},currentTarget:element('#login-form')});},
     async click({href,action,id,taskId}){
       let prevented=false;
@@ -291,4 +292,42 @@ test('home defaults to all incomplete tasks and orders actionable urgency before
     assert.deepEqual(listed,wanted);
   }
   assert.equal(h.writes,0);
+});
+
+
+test('case editor warns only when closing unfinished work, preserves input and sends explicit confirmation',async()=>{
+  const h=harness();await h.login();h.location.hash='#detail/DEMO-001/overview';
+  await h.click({action:'edit-case',id:'DEMO-001'});
+  const form=h.element('#edit-form'), field=form.elements.namedItem('status'), checkbox=form.elements.namedItem('confirmClose'), warning=h.element('#closure-warning');
+  assert.equal(warning.hidden,true);
+  assert.equal(checkbox.disabled,true);
+  field.value='已結案';field.listeners.change.at(-1)();
+  assert.equal(warning.hidden,false);
+  assert.equal(checkbox.required,true);
+  assert.match(h.element('#editor').innerHTML,/仍有 2 筆未完成回診、2 件未完成待辦（含 1 件待串接）/);
+  const values={id:'DEMO-001',name:'測試個案 A',enrolled:'2026-11-14',status:'已結案',note:'保留輸入'};
+  await h.submitEditor(values);
+  assert.match(h.element('#form-error').textContent,/請確認結案/);
+  assert.equal(h.writes,0);
+  assert.equal(h.element('#editor').open,true);
+  await h.submitEditor({...values,confirmClose:'on'});
+  assert.equal(h.writes,1);
+  assert.deepEqual(h.lastPut.confirmedClosures,['DEMO-001']);
+  assert.equal(h.lastPut.data.cases[0].status,'已結案');
+  assert.equal(h.lastPut.data.tasks.find(t=>t.id==='T1').status,'待聯繫');
+  assert.equal(h.lastPut.data.visits.find(v=>v.id==='V1').status,'已安排');
+  field.value='追蹤中';field.listeners.change.at(-1)();
+  assert.equal(warning.hidden,true);
+  assert.equal(checkbox.required,false);
+});
+
+test('duplicate visit error is shown in the same editor without saving or losing the form',async()=>{
+  const h=harness();await h.login();h.location.hash='#detail/DEMO-001/visits';
+  await h.click({action:'new-visit',id:'DEMO-001'});
+  const dialog=h.element('#editor'), content=dialog.innerHTML;
+  await h.submitEditor({date:'2026-12-30',time:'09:00',location:'示範門診一',status:'已安排'});
+  assert.match(h.element('#form-error').textContent,/相同日期及時間/);
+  assert.equal(h.writes,0);
+  assert.equal(dialog.open,true);
+  assert.equal(dialog.innerHTML,content);
 });

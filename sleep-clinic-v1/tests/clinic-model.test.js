@@ -90,3 +90,37 @@ test('metadata retains intake profiles without a schema migration',()=>{
   assert.deepEqual(db.metadata(state).caseDetails,state.caseDetails);
   assert.equal(Object.hasOwn(db.metadata(state),'cases'),false);
 });
+
+test('closing a case with unfinished visits and tasks requires explicit confirmation and preserves them',()=>{
+  const data=seed(), initial=M.clone(data), c=data.cases[0];
+  assert.deepEqual(M.closurePending(data,c.id),{visits:1,tasks:2,paused:1});
+  assert.throws(()=>M.saveCase(data,{...c,status:'已結案'},'測試',c.id),/請確認結案/);
+  assert.deepEqual(data,initial);
+  M.saveCase(data,{...c,status:'已結案',confirmClose:'on'},'測試',c.id);
+  assert.equal(data.cases[0].status,'已結案');
+  assert.deepEqual(data.visits,initial.visits);
+  assert.deepEqual(data.tasks,initial.tasks);
+  assert.equal(data.audit[0].action,'確認結案（保留未完成事項）');
+  assert.doesNotThrow(()=>M.saveCase(data,{...data.cases[0],note:'一般編輯'},'測試',c.id));
+  assert.doesNotThrow(()=>M.saveCase(data,{...data.cases[3],status:'追蹤中'},'測試',data.cases[3].id));
+  assert.doesNotThrow(()=>M.saveCase(data,{...data.cases[3],status:'已結案'},'測試',data.cases[3].id));
+});
+
+test('duplicate same-case visit rejected; different cases, cancelled history and unchanged rows allowed',()=>{
+  const data=seed(), c=data.cases[0];
+  const future=new Date(M.todayTaipei()+'T12:00:00Z');future.setUTCDate(future.getUTCDate()+1);
+  const slot={caseId:c.id,date:future.toISOString().slice(0,10),time:'10:05',location:'示範門診',status:'已安排'};
+  M.saveVisit(data,slot,'測試');
+  const existing=data.visits.at(-1), before=M.clone(data);
+  assert.throws(()=>M.saveVisit(data,{...slot,location:'其他地點'},'測試'),/相同日期及時間/);
+  assert.deepEqual(data,before);
+  assert.doesNotThrow(()=>M.saveVisit(data,{...slot,location:'修改地點'},'測試',existing.id));
+  assert.doesNotThrow(()=>M.saveVisit(data,{...slot,caseId:data.cases[1].id},'測試'));
+  M.saveVisit(data,{...slot,status:'已取消'},'測試',existing.id);
+  assert.doesNotThrow(()=>M.saveVisit(data,slot,'測試'));
+  assert.throws(()=>M.saveVisit(data,slot,'測試',existing.id),/相同日期及時間/);
+  // Existing duplicate legacy data does not prevent other work or resolving it.
+  const duplicates=[{...slot,id:'legacy1'},{...slot,id:'legacy2'}];
+  assert.doesNotThrow(()=>M.checkVisitDuplicate({...duplicates[0],location:'更新'},duplicates[0],duplicates));
+  assert.doesNotThrow(()=>M.checkVisitDuplicate({...duplicates[0],status:'已取消'},duplicates[0],duplicates));
+});
