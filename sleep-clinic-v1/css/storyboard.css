@@ -1,120 +1,207 @@
-/* ========================================
-   分鏡 1、2、3 樣式
-   此檔接在 styles.css 後面載入；沿用大字、表單與操作功能。
-   ======================================== */
+/* V2 精簡行政工作台。維持原有 HTML 與事件，減少視覺層級。 */
 :root {
-  --bg: #eeefed;
-  --panel: #f8f9f7;
-  --ink: #26312f;
-  --muted: #59645f;
-  --line: #d3d8d2;
-  --accent: #485951;
-  --sidebar: #2d3733;
-  --radius: 6px;
+  --bg:#f2f3f1; --panel:#fafbf9; --ink:#26332e; --muted:#57655e;
+  --line:#d7ddd7; --accent:#415d4e; --sidebar:#e8ede8; --radius:4px;
 }
-/* 深灰綠側欄與淺灰選取列，接近簡報原稿。 */
-.sidebar { padding: 0; width: 272px; }
-.sidebar > .brand { min-height: 104px; padding: 20px 24px; border-bottom: 1px solid #57615b; }
-.sidebar .brand-mark { display: none; }
-.sidebar .brand small { font-size: calc(.6875rem + 4pt); }
-.nav-label { margin: 24px 26px 12px; }
-.sidebar nav { gap: 0; }
-.sidebar nav a { padding: 16px 26px; border-radius: 0; font-size: calc(.875rem + 4pt); }
-.sidebar nav a.active { color: #27352e; background: #e5e8e1; box-shadow: inset 4px 0 #8c9d8e; }
-.sidebar nav a:hover:not(.active) { background: #414b45; }
-.sidebar-bottom { padding: 28px 24px 24px; }
-.topbar { background: #f4f5f2; min-height: 68px; }
-.page-heading { margin-bottom: 24px; }
-.eyebrow { letter-spacing: 1px; }
-.page-heading .eyebrow { display: none; }
-.panel { box-shadow: 0 2px 8px #26382b03; }
-.panel-heading { padding: 20px 22px; }
-.primary { background: #485951; border-color: #485951; }
-.primary:hover { background: #34463c; }
-/* 分鏡 1：四張摘要卡、左側近期回診與右側圓環圖。 */
-.dashboard-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-.dashboard-stats .stat { text-decoration: none; padding: 18px 20px; }
-.dashboard-stats .stat > span:first-child { color: var(--muted); font-weight: 400; }
-.dashboard-stats .stat strong { margin: 6px 0; font-size: calc(1.8125rem + 4pt); }
-.dashboard-stats .stat-hint { min-height: 0; font-size: calc(.625rem + 4pt); }
-.dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr); gap: 22px; align-items: start; }
-.dashboard-grid table { min-width: 590px; }
-.case-chart { padding: 8px 24px 24px; display: flex; flex-direction: column; align-items: center; gap: 24px; }
-.donut { width: 188px; height: 188px; flex-shrink: 0; border-radius: 50%; background: conic-gradient(#596c60 0 var(--segment-one), #cbb6a5 var(--segment-one) var(--segment-two), #cbd2ca var(--segment-two) 100%); display: grid; place-items: center; }
-.donut > div { width: 132px; height: 132px; border-radius: 50%; background: var(--panel); display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.donut strong { font-size: calc(1.625rem + 4pt); line-height: 1.3; }
-.donut span { font-size: calc(.6875rem + 4pt); color: var(--muted); }
-.chart-legend { width: 100%; margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; font-size: calc(.75rem + 4pt); }
-.chart-legend li { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
-.legend-name { display: flex; align-items: center; gap: 10px; }
-.legend-color { width: 12px; height: 12px; border-radius: 3px; background: #596c60; }
-.color-1 { background: #cbb6a5; }
-.color-2 { background: #cbd2ca; }
-.chart-note { padding: 0 24px 20px; margin: 0; color: var(--muted); font-size: calc(.625rem + 4pt); }
-th { background: #e8ebe6; }
-td { padding: 17px 20px; }
-.badge { padding: 4px 10px; border-radius: 7px; }
-/* 分鏡 2：搜尋列的按鈕與欄位底緣對齊。 */
-.case-query { background: #eff2ec; margin: 0 22px 8px; padding: 18px; border-radius: 5px; align-items: flex-end; }
-.query-buttons { display: flex; gap: 10px; }
-.query-buttons button { min-height: 48px; }
-/* 分鏡 3：基本資料逐列閱讀，右側固定呈現下次回診與操作入口。 */
-.breadcrumbs { display: flex; gap: 10px; flex-wrap: wrap; color: var(--muted); font-size: calc(.6875rem + 4pt); margin-bottom: 18px; }
-.patient-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: 22px; align-items: start; }
-.patient-facts { margin: 0; padding: 0 22px 22px; }
-.patient-facts > div { display: grid; grid-template-columns: minmax(120px, .7fr) minmax(0, 1.4fr); gap: 16px; padding: 15px 0; border-top: 1px solid var(--line); align-items: center; }
-.patient-facts dt { margin: 0; }
-.patient-facts dd { font-size: calc(.8125rem + 4pt); }
-.next-visit { padding: 0 22px 22px; }
-.next-visit > strong { font-size: calc(1.125rem + 4pt); color: #845340; }
-.next-visit p { font-size: calc(.8125rem + 4pt); color: var(--muted); margin: 8px 0 20px; }
-.next-visit button { width: 100%; }
-.quick-links { display: grid; padding: 0 22px 22px; }
-.quick-links a, .quick-links button { text-align: left; text-decoration: none; padding: 13px 8px; border: 0; border-top: 1px solid var(--line); border-radius: 0; font-size: calc(.8125rem + 4pt); color: var(--ink); }
-.quick-links a:hover, .quick-links button:hover { background: #e8eee5; }
-.tabs { background: #f5f7f2; border: 1px solid var(--line); border-radius: 5px; gap: 0; }
-.tabs a.active { background: #e6ece2; }
-@media (min-width: 1700px) {
-  .case-chart { flex-direction: row; }
+body {font-size:16px;line-height:1.55}
+h1 {font-size:26px;line-height:1.35;margin:0 0 5px;font-weight:650}
+h2 {font-size:18px;line-height:1.45;font-weight:650}
+h3 {font-size:16px}
+.small,small,.eyebrow {font-size:13px;line-height:1.5}
+.sidebar {width:222px;padding:0;background:var(--sidebar);border-right:1px solid #cdd6ce;color:var(--ink)}
+.sidebar > .brand {padding:25px 23px 23px;font-size:21px;line-height:1.35;border-bottom:1px solid #cdd6ce;min-height:92px}
+.sidebar .brand small {font-size:13px;color:var(--muted);font-weight:400;margin-top:3px}
+.sidebar nav {padding:18px 10px;gap:3px}
+.sidebar nav a {font-size:16px;padding:12px 15px;border-radius:3px;color:var(--ink)}
+.sidebar nav a:hover:not(.active) {background:#dfe6df}
+.sidebar nav a.active {background:#d4e1d6;color:#264331;box-shadow:inset 3px 0 #52765d;font-weight:600}
+.sidebar-bottom {padding:20px 23px;color:var(--muted);font-size:14px}
+.user-block {border-top:1px solid #cbd4cb;padding-top:14px;gap:2px}
+.user-block strong {color:var(--ink);font-weight:600}
+.user-block span {font-size:12px}
+.sidebar-button {font-size:14px;background:transparent;color:var(--accent);border-color:#a5b2a7}
+.topbar {padding:14px 30px;min-height:54px;background:#f8f9f6;font-size:14px;gap:10px}
+.topbar strong {font-weight:650;font-variant-numeric:tabular-nums;margin-left:5px}
+.demo-label {background:transparent;border:1px solid #d6ddd5;color:var(--muted);font-size:12px;padding:3px 9px;border-radius:3px}
+main:not(.login-page){padding:26px 30px 12px;max-width:1600px}
+footer{padding:6px 30px 20px;font-size:12px}
+.page-heading {gap:12px;margin-bottom:20px;align-items:center}
+.page-heading p:last-child {font-size:14px;line-height:1.5}
+.summary-line.dashboard-stats {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;background:var(--panel);border:1px solid var(--line);border-radius:4px;margin-bottom:20px}
+.summary-item {display:flex;align-items:center;flex-wrap:wrap;gap:9px;padding:15px 18px;text-decoration:none;font-size:14px;color:var(--muted);min-height:65px}
+.summary-item+.summary-item{border-left:1px solid var(--line)}
+.summary-item:hover{background:#eaf0ea}
+.summary-item strong{font:600 25px/1.15 "Microsoft JhengHei","PingFang TC",system-ui,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+.summary-item small {margin-left:auto;color:#8a4f27;font-size:12px}
+.panel{border-color:var(--line);border-radius:4px;box-shadow:none;margin-bottom:18px}
+.panel-heading{padding:15px 18px;gap:12px;border-bottom:1px solid var(--line)}
+.panel-heading .text-link{font-size:14px}
+.count-label{color:var(--muted);font-size:13px}
+#worklist{scroll-margin-top:14px;margin-bottom:20px}
+.table-wrap {overflow-x:auto}
+table{font-size:15px;min-width:640px;font-variant-numeric:tabular-nums}
+th {font-size:13px;background:#e9eee9;color:#46564c;padding:10px 14px;font-weight:600}
+td {padding:12px 14px;border-top:1px solid #e0e4df;line-height:1.45}
+tbody tr:hover{background:#f0f4ef}
+.cell-sub{font-size:12px;margin-top:3px}
+.text-link{color:#355c45;font-size:15px;font-weight:500;text-decoration:underline;text-underline-offset:3px}
+.empty{padding:22px 16px;color:var(--muted);text-align:left}
+.badge{padding:2px 7px;border:1px solid #d8e0d8;border-radius:3px;background:transparent;color:#485a4c;font-size:13px}
+.badge.positive{background:#e9f1e8;border-color:#cfded0;color:#315c36}
+.badge.pending{background:#f4eee1;border-color:#e7d9b8;color:#77561f}
+.overdue{color:#98462f;font-weight:600}
+button,.button{font-size:15px;border-radius:4px;padding:8px 13px;border-color:#b4c1b6;min-height:38px;line-height:1.45}
+.primary{background:var(--accent);border-color:var(--accent)}
+.secondary{background:#f9fbf8;color:var(--accent)}
+.secondary:hover,.quiet:hover{background:#e8eee7}
+.quiet{background:transparent;border-color:transparent}
+.danger-outline{color:#884032;background:transparent;border-color:#ccc0b9}
+.danger-outline:hover {background:#f5e9e6}
+.compact{font-size:13px;min-height:34px;padding:6px 10px}
+.actions{gap:7px}
+label{font-size:14px;gap:5px}
+input,select,textarea{font-size:15px;min-height:39px;background:#fbfcfa;border-radius:4px;padding:8px 10px;border-color:#b6c4b8}
+select{padding-right:33px}
+.filters {padding:12px 18px;gap:12px;background:transparent}
+.case-query{margin:0;padding:14px 18px;align-items:flex-end;border-bottom:1px solid var(--line);border-radius:0}
+.query-buttons{display:flex;gap:6px}
+.query-buttons button{min-height:39px}
+.list-summary{padding:8px 18px;font-size:13px}
+.result-count {padding:8px 18px;font-size:13px}
+.search-field{min-width:190px}
+.task-filter-disclosure{border-bottom:1px solid var(--line)}
+.task-filter-disclosure summary,.calendar-disclosure summary,.history-disclosure summary{padding:11px 18px;cursor:pointer;font-size:14px;color:var(--accent);font-weight:550}
+.task-filter-disclosure[open] summary,.calendar-disclosure[open] summary,.history-disclosure[open] summary{border-bottom:1px solid var(--line)}
+#worklist .filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:10px}
+#worklist .filters label,#worklist select{min-width:0;width:100%}
+.calendar-toolbar{display:flex;justify-content:flex-end;padding:12px 18px}
+.visit-calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center;padding:0 18px 14px;gap:5px}
+.visit-calendar b{color:var(--muted);font-size:13px}
+.visit-calendar button{display:flex;justify-content:space-between;align-items:center;background:#f2f5f1;border:1px solid #e1e6df;color:var(--ink);font-size:14px;padding:7px;gap:3px;min-height:38px}
+.visit-calendar button.today{border-color:#547a61}
+.visit-calendar button:hover,.visit-calendar button[aria-pressed=true]{background:#415d4e;color:#fff}
+.visit-calendar small{color:inherit;font-size:11px}
+.breadcrumbs{font-size:12px;color:var(--muted);display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.tabs{gap:0;flex-wrap:nowrap;background:transparent;border:0;border-bottom:1px solid #bdc9bf;margin-bottom:18px}
+.tabs a{font-size:15px;padding:9px 16px;border-bottom:2px solid transparent;color:var(--muted)}
+.tabs a.active{background:transparent;border-bottom-color:var(--accent);color:var(--accent);font-weight:650}
+.patient-layout{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(240px,1fr);gap:18px;align-items:start}
+.patient-facts{margin:0;padding:0 18px 8px}
+.patient-facts>div{display:grid;grid-template-columns:minmax(105px,.7fr) minmax(0,1.4fr);gap:10px;padding:12px 0;border-bottom:1px solid #e0e4df;align-items:center}
+.patient-facts>div:last-child{border-bottom:0}
+.patient-facts dt{font-size:13px;margin:0;color:var(--muted)}
+.patient-facts dd{font-size:15px}
+.next-visit{padding:16px 18px}
+.next-visit>strong{font-size:20px;font-weight:650}
+.next-visit p{font-size:14px;color:var(--muted);margin:0 0 12px}
+.next-visit button{width:100%}
+.detail-shortcuts{display:flex;gap:6px;flex-wrap:wrap}
+.timeline{padding:12px 18px}
+.timeline article{border:0;border-bottom:1px solid var(--line);background:transparent;padding:12px 0;margin:0}
+.timeline article:last-child{border-bottom:0}
+.timeline small,.timeline article>small{font-size:12px}
+.timeline h3,.timeline p{margin-bottom:5px}
+.record-heading{margin-bottom:6px;gap:8px}
+.step-state{display:inline-block;font-size:16px;font-weight:650;color:var(--accent);width:18px}
+.panel-copy,.settings-copy{padding:16px 18px}
+.notice,.section-note,.form-context{font-size:14px;border-radius:3px;background:#eaf0e8;padding:10px 12px}
+.dialog-heading{margin-bottom:16px}
+.dialog-heading h2{font-size:20px}
+dialog{padding:22px;border-radius:6px;width:min(720px,calc(100% - 24px));background:var(--panel)}
+dialog::backdrop{background:#21362c7d}
+.dialog-actions{padding-top:14px;margin-top:15px}
+.form-grid{gap:14px}
+.checkbox input{width:18px;height:18px;min-height:0}
+.required{font-size:12px}
+.form-error{font-size:14px}
+.details{padding:0 18px 14px;gap:12px}
+dt{font-size:13px;margin-bottom:5px}
+.toast{font-size:14px;padding:12px 16px;border-radius:4px}
+.login-page{display:grid;place-items:center;min-height:100vh;max-width:100%;padding:25px;grid-template-columns:1fr;gap:0}
+.login-card{width:min(100%,420px);border-radius:5px;padding:28px;box-shadow:none}
+.login-card>p{font-size:14px}
+.login-card form{gap:12px;margin:20px 0}
+@media(max-width:1150px){.sidebar{width:195px}main:not(.login-page){padding:22px 20px 12px}.topbar{padding:13px 20px}.summary-item{gap:7px;padding:13px}.summary-item small{margin-left:0}}
+@media(max-width:950px){.app-shell{display:block}.sidebar{width:100%;height:auto;position:static;padding:0 0 8px;border-right:0;border-bottom:1px solid var(--line)}.sidebar>.brand{min-height:0;padding:12px 18px;font-size:19px;border:0}.sidebar .brand small{display:inline;margin-left:8px}.sidebar nav{display:flex;overflow-x:auto;padding:0 10px;margin:0}.sidebar nav a{white-space:nowrap;padding:8px 13px}.sidebar-bottom{display:flex;padding:8px 18px;justify-content:space-between;align-items:center}.user-block{border:0;padding:0;display:flex;align-items:center;gap:8px}.sidebar-button{margin:0;min-height:32px;padding:4px 11px}.patient-layout{grid-template-columns:1fr}.summary-item strong{font-size:22px}}
+@media(max-width:600px){main:not(.login-page){padding:17px 12px 8px}.topbar{padding:10px 12px;font-size:12px}.demo-label{font-size:11px}.page-heading{margin-bottom:14px}h1{font-size:22px}.summary-item{flex-direction:column;align-items:flex-start;gap:4px;padding:10px;font-size:12px}.summary-item small{font-size:11px}.summary-item strong{font-size:20px}.panel-heading{padding:12px}.panel-heading h2{font-size:16px}.filters,.case-query{padding:10px 12px}.query-buttons{width:100%}.query-buttons button{flex:1}.task-filter-disclosure summary,.calendar-disclosure summary,.history-disclosure summary{padding:10px 12px}.form-grid{grid-template-columns:1fr}.patient-facts>div{grid-template-columns:100px minmax(0,1fr)}.visit-calendar{padding:0 8px 10px;gap:3px}.visit-calendar button{padding:4px;flex-direction:column;align-items:center}.login-card{padding:22px}footer{padding:8px 12px 20px}}
+
+/* V2.4: Keep all current work on a single case page. */
+.case-detail-flow .panel{margin-bottom:16px}
+.case-detail-flow .case-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:0}
+.case-detail-flow .case-summary>div{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;padding:12px 18px;border-bottom:1px solid var(--line)}
+.case-detail-flow .case-summary>div:nth-child(n+5){border-bottom:0}
+.case-detail-flow .case-summary dd{margin:0;max-width:100%;overflow-wrap:anywhere}
+.case-detail-flow .case-section{scroll-margin-top:12px;outline:none}
+.case-detail-flow .case-section:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.case-detail-flow .case-history-group+.case-history-group{border-top:1px solid var(--line)}
+.case-detail-flow .case-history-group>h3{font-size:15px;padding:14px 18px 6px;margin:0}
+.case-detail-flow .history-disclosure summary{padding:14px 18px}
+@media(max-width:1120px){.case-detail-flow .case-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.case-detail-flow .case-summary>div:nth-child(n+5){border-bottom:1px solid var(--line)}.case-detail-flow .case-summary>div:nth-last-child(-n+2){border-bottom:0}}
+@media(max-width:520px){.case-detail-flow .case-summary{grid-template-columns:1fr}.case-detail-flow .case-summary>div{flex-direction:row;justify-content:space-between;align-items:baseline;padding:10px 12px}.case-detail-flow .case-summary>div:nth-last-child(2){border-bottom:1px solid var(--line)}.case-detail-flow .case-summary dd{max-width:65%;text-align:right}.case-detail-flow .case-history-group>h3{padding:12px 12px 6px}}
+
+/* V2.5: Compact single-case workspace. No global density changes. */
+main.case-compact:not(.login-page) {
+  padding:18px 24px 8px;
 }
-@media (max-width: 1250px) {
-  .dashboard-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dashboard-grid, .patient-layout { grid-template-columns: 1fr; }
-  .case-chart { flex-direction: row; justify-content: center; }
-  .chart-legend { max-width: 300px; }
+.case-compact .breadcrumbs { margin-bottom:6px; line-height:1.4; }
+.case-compact .page-heading { margin-bottom:12px; gap:8px; }
+.case-compact .page-heading h1 { font-size:24px; margin-bottom:2px; }
+.case-compact .page-heading p:last-child { font-size:14px; }
+.case-compact .page-heading .actions button { min-height:35px; padding:6px 12px; }
+.case-compact .case-detail-flow .panel { margin-bottom:10px; }
+.case-compact .case-detail-flow .panel-heading {
+  padding:8px 14px;
+  gap:6px;
+  min-height:39px;
 }
-@media (max-width: 950px) {
-  .sidebar { width: 100%; padding: 0 0 18px; }
-  .sidebar > .brand { min-height: auto; padding: 18px 20px; }
-  .sidebar nav { margin-top: 0; }
-  .sidebar nav a { padding: 12px 20px; }
-  .sidebar-bottom { padding: 16px 20px 0; }
+.case-compact .case-detail-flow .panel-heading h2 { font-size:17px; line-height:1.4; }
+.case-compact .case-detail-flow .case-summary > div {
+  display:grid;
+  grid-template-columns:minmax(72px,max-content) minmax(0,1fr);
+  align-items:start;
+  gap:9px;
+  padding:8px 14px;
+  min-height:39px;
 }
-@media (max-width: 650px) {
-  .dashboard-stats { gap: 10px; }
-  .dashboard-stats .stat { display: flex; flex-direction: column; gap: 0; padding: 16px; }
-  .dashboard-stats .stat > span:first-child { font-size: calc(.75rem + 4pt); }
-  .dashboard-stats .stat strong { font-size: calc(1.5rem + 4pt); }
-  .case-query { margin: 0 16px 8px; padding: 14px; }
-  .query-buttons { width: 100%; }
-  .query-buttons button { flex: 1; }
-  .case-chart { flex-direction: column; }
-  .patient-facts > div { grid-template-columns: 1fr; gap: 6px; }
+.case-compact .case-detail-flow .case-summary dt { line-height:1.5; font-size:13px; }
+.case-compact .case-detail-flow .case-summary dd {
+  line-height:1.5;
+  font-size:15px;
+  max-width:100%;
+  text-align:left;
 }
-#worklist { scroll-margin-top: 92px; margin-bottom: 22px; }
-#worklist .filters { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,195px),1fr)); gap: 14px; }
-#worklist .filters label, #worklist select { min-width: 0; width: 100%; }
-.visit-calendar { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); padding: 0 3% 20px; gap:5px; text-align:center; }
-.visit-calendar b { padding: 6px 0; color:var(--muted); }
-.visit-calendar button { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; background:#f3f6f1; color:#264437; border:1px solid transparent; border-radius:6px; min-height:46px; padding:6px 10px; gap:2px; }
-.visit-calendar small { color:inherit; font-weight:700; font-size:13px; }
-.visit-calendar button.today { border-color:#27664b; }
-.visit-calendar button:hover, .visit-calendar button[aria-pressed=true] { background:#28583f; color:white; }
-@media(max-width:680px){
-  .visit-calendar button { flex-direction:column; padding:4px 0; font-size:15px; }
-  .visit-calendar { gap:3px; }
+.case-compact .case-detail-flow table { line-height:1.4; }
+.case-compact .case-detail-flow th { padding:7px 12px; }
+.case-compact .case-detail-flow td { padding:6px 12px; line-height:1.4; }
+.case-compact .case-detail-flow .cell-sub { margin-top:1px; line-height:1.4; }
+.case-compact .case-detail-flow .empty { padding:12px 14px; }
+.case-compact .case-detail-flow .actions { gap:5px; }
+.case-compact .case-detail-flow button.compact {
+  min-height:32px;
+  padding:5px 9px;
+  white-space:nowrap;
 }
-progress { accent-color:#326548; width: 84px; height: 10px; vertical-align: middle; }
-.tabs { flex-wrap:wrap; }
-#lookup-note { margin:0; color:var(--muted); }
-.timeline article > a { display:inline-block; margin-bottom:4px; }
+.case-compact .case-detail-flow .panel-copy {
+  margin:0;
+  border-top:1px solid var(--line);
+  padding:8px 14px;
+  font-size:13px;
+}
+.case-compact .case-detail-flow .history-disclosure summary { padding:9px 14px; }
+.case-compact .case-detail-flow .case-history-group > h3 { padding:10px 14px 4px; }
+.case-compact .case-detail-flow .timeline { padding:8px 14px; }
+.case-compact .case-detail-flow .timeline article { padding:8px 0; }
+@media(max-width:1120px) {
+  main.case-compact:not(.login-page) { padding:16px 18px 8px; }
+  .case-compact .case-detail-flow .case-summary > div {
+    grid-template-columns:minmax(78px,max-content) minmax(0,1fr);
+  }
+}
+@media(max-width:600px) {
+  main.case-compact:not(.login-page) { padding:12px 12px 8px; }
+  .case-compact .page-heading h1 { font-size:22px; }
+  .case-compact .case-detail-flow .panel-heading,
+  .case-compact .case-detail-flow .history-disclosure summary { padding:9px 12px; }
+  .case-compact .case-detail-flow .case-summary > div { padding:8px 12px; }
+  .case-compact .case-detail-flow button.compact { min-height:36px; }
+}

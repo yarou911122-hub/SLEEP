@@ -36,6 +36,19 @@
   const caseExists = (data, id) => { if (!data.cases.some(c => c.id === id)) throw Error('找不到個案，請重新選取。'); };
   const audit = (data, actor, action, caseId) => data.audit.unshift({ id: uid(), actor, action, caseId, at: new Date().toISOString() });
 
+  // Additional intake fields are kept in the existing JSONB state metadata.
+  // Missing values are allowed for legacy cases; no names or dates are inferred.
+  function validCaseDetails(data) {
+    if (!Object.hasOwn(data,'caseDetails')) return true;
+    const profiles=data.caseDetails;
+    if (!profiles || typeof profiles !== 'object' || Array.isArray(profiles)) return false;
+    return Object.entries(profiles).every(([id,p]) =>
+      data.cases.some(c => c.id===id) && p && typeof p==='object' && !Array.isArray(p) &&
+      ['', '睡眠健康 SHE'].includes(p.caseType) &&
+      typeof p.caseManager==='string' && p.caseManager.length<=80 &&
+      typeof p.consultationDate==='string' && (!p.consultationDate || validDate(p.consultationDate)));
+  }
+
   function validate(data) {
     if (!data || data.version !== 1 || !validDate(data.referenceDate)) return false;
     const arrays = ['cases', 'visits', 'tasks', 'assessments', 'records', 'contacts', 'audit'];
@@ -43,6 +56,7 @@
     if (!arrays.every(key => new Set(data[key].map(x => x.id)).size === data[key].length)) return false;
     if (!data.cases.every(c => /^DEMO-[A-Z0-9-]{1,24}$/.test(c.id) && typeof c.name === 'string' && validDate(c.enrolled) && ['待初診', '追蹤中', '已結案'].includes(c.status))) return false;
     if (!['visits', 'tasks', 'assessments', 'records', 'contacts'].every(key => data[key].every(x => data.cases.some(c => c.id === x.caseId)))) return false;
+    if (!validCaseDetails(data)) return false;
     return data.tasks.every(t => statuses.includes(t.status) && validDate(t.due) && typeof t.title === 'string') && data.visits.every(v => validDate(v.date) && /^\d{2}:\d{2}$/.test(v.time)) && data.assessments.every(a => ['待填寫', '待確認', '已確認'].includes(a.status)) && data.records.every(r => validDate(r.date) && typeof r.content === 'string');
   }
   const pending = (data, filter = 'all', range = 'due') => data.tasks.filter(t => t.status !== '已處理' && (filter === 'all' || t.type === filter) && (range === 'all' || (range === 'today' ? t.due === data.referenceDate : t.due <= data.referenceDate))).sort((a, b) => a.due.localeCompare(b.due));
@@ -55,9 +69,20 @@
     if (!validDate(values.enrolled)) throw Error('請填寫有效的收案日期。');
     if (!['待初診', '追蹤中', '已結案'].includes(values.status)) throw Error('請選擇有效的個案狀態。');
     if (!existingId && data.cases.some(c => c.id.toUpperCase() === id)) throw Error('這個識別碼已存在，請取消並開啟既有個案。');
+    const previous = data.caseDetails?.[id] || {};
+    const profile = {
+      caseType: values.caseType ?? (previous.caseType || (existingId ? '' : '睡眠健康 SHE')),
+      caseManager: values.caseManager ?? previous.caseManager ?? '',
+      consultationDate: values.consultationDate ?? previous.consultationDate ?? ''
+    };
+    if (!['','睡眠健康 SHE'].includes(profile.caseType)) throw Error('請確認個案類別。');
+    if (typeof profile.caseManager!=='string' || profile.caseManager.length>80) throw Error('請確認負責個管師。');
+    if (typeof profile.consultationDate!=='string' || (profile.consultationDate && !validDate(profile.consultationDate))) throw Error('請確認諮詢日期。');
+    profile.caseManager=profile.caseManager.trim();
     const item = { id, name, enrolled: values.enrolled, status: values.status, note: values.note || '' };
     if (existingId) { caseExists(data, existingId); Object.assign(data.cases.find(c => c.id === id), item); }
     else data.cases.push(item);
+    data.caseDetails = { ...(data.caseDetails || {}), [id]: profile };
     audit(data, actor, existingId ? '編輯基本資料' : '建立個案', id);
     return id;
   }
@@ -112,7 +137,7 @@
     const note = requireText(values.note, '聯繫內容與結果');
     const task = values.taskId ? data.tasks.find(t => t.id === values.taskId && t.caseId === values.caseId) : null;
     if (values.taskId && !task) throw Error('找不到對應待辦。');
-    if (task?.assessmentId && values.status === '已處理') throw Error('表單待辦請至評估分頁，人工查閱回覆後儲存確認。');
+    if (task?.assessmentId && values.status === '已處理') throw Error('表單待辦請至 LINE 聯繫進度，人工查閱回覆後儲存確認。');
     if (values.status === '已處理' && values.checked !== 'on') throw Error('請確認已實際完成聯繫與處理。');
     data.contacts.push({ ...values, note, id: uid(), createdBy: actor, createdAt: new Date().toISOString() });
     if (task) { task.status = values.status; task.result = note; }
@@ -121,7 +146,7 @@
   function reopenTask(data, id, reason, actor) {
     const task = data.tasks.find(t => t.id === id);
     if (!task || task.status !== '已處理') throw Error('此待辦無法重新開啟。');
-    if (task.assessmentId) throw Error('表單待辦請從評估分頁調整確認狀態。');
+    if (task.assessmentId) throw Error('表單待辦請從 LINE 聯繫進度調整確認狀態。');
     const visit = task.visitId && data.visits.find(v => v.id === task.visitId);
     if (visit && visit.status !== '已安排') throw Error('請先將對應回診恢復為已安排。');
     task.status = '待聯繫'; task.result = `重新開啟：${requireText(reason, '重新開啟原因')}`;

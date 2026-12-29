@@ -29,7 +29,12 @@ function makeHandler() {
       throw new Error('Unexpected SQL in test');
     }, release(){}
   };
-  const pool={on(){},connect:async()=>client};
+  let readinessState=2;
+  const pool={on(){},connect:async()=>client,query:async(sql)=>{
+    assert.equal(sql,'SELECT schema_version FROM public.sleep_clinic_demo_state WHERE id=1');
+    if(readinessState==='error') throw Error('connection failed');
+    return {rows:readinessState===null?[]:[{schema_version:readinessState}]};
+  }};
   const db={
     read:async()=>({revision,data:clone(state)}),
     sync:async (client,next)=>{staged=clone(next);},
@@ -45,10 +50,16 @@ function makeHandler() {
   const code=fs.readFileSync(path.join(dir,'server.js'),'utf8');
   const start=code.lastIndexOf('\nstart().catch(');
   assert.ok(start>0);
-  vm.runInContext(code.slice(0,start)+'\nglobalThis.testHandler = handleState;',context);
+  vm.runInContext(code.slice(0,start)+'\nglobalThis.testHandler = handleState; globalThis.testReadiness = readiness;',context);
   state=clone(context.makeClinicSeed());
   return {
     get state(){return clone(state);}, get writes(){return commitCount;},
+    setReadiness(value){readinessState=value;},
+    async ready(){
+      let status,body;
+      await context.testReadiness({writeHead(code){status=code;},end(data){body=JSON.parse(data);}});
+      return {status,body};
+    },
     async request(method,input,admin=false){
       let status,body;
       const req={method,headers:{'content-type':'application/json'},iterator:()=>[Buffer.from(JSON.stringify(input))]};
@@ -92,4 +103,40 @@ test('API allows unrelated updates with existing overdue rows, normalizes date a
   assert.equal(completion.status,200);
   assert.equal(h.state.visits[0].status,'已完成');
   assert.equal(h.writes,2);
+});
+
+test('API accepts intake metadata but preserves historical records', async()=>{
+  const h=makeHandler(),data=h.state;
+  data.caseDetails={'DEMO-001':{caseType:'睡眠健康 SHE',caseManager:'示範個管師',consultationDate:'2026-12-29'}};
+  const result=await h.request('PUT',{data,revision:1});
+  assert.equal(result.status,200);
+  assert.deepEqual(h.state.caseDetails,data.caseDetails);
+  assert.deepEqual(h.state.records,data.records);
+  const invalid=h.state;invalid.caseDetails['DEMO-001'].consultationDate='2026-02-30';
+  assert.equal((await h.request('PUT',{data:invalid,revision:2})).status,400);
+  assert.equal(h.writes,1);
+});
+
+
+test('readiness verifies existing database schema and reports only a non-sensitive status',async()=>{
+  const h=makeHandler(), before=h.state;
+  assert.deepEqual(await h.ready(),{status:200,body:{ok:true,version:'2.7',database:'connected'}});
+  for(const state of [null,1,'error']){
+    h.setReadiness(state);
+    assert.equal((await h.ready()).status,503);
+  }
+  assert.deepEqual(h.state,before);
+  assert.equal(h.writes,0);
+});
+test('API saves existing archive metadata with original case and related records intact',async()=>{
+  const h=makeHandler(), data=h.state;
+  data.trashedIds=[data.cases[0].id];
+  const result=await h.request('PUT',{data,revision:1});
+  assert.equal(result.status,200);
+  const next=h.state;
+  next.cases.at(-1).note='虛構的更新測試';
+  assert.equal((await h.request('PUT',{data:next,revision:2})).status,200);
+  assert.deepEqual(h.state.trashedIds,data.trashedIds);
+  assert.deepEqual(h.state.cases[0],data.cases[0]);
+  assert.deepEqual(h.state.records,data.records);
 });

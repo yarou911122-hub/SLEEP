@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 
-function harness() {
+function harness(role='系統管理員') {
   const nodes = new Map(), events = {}, windowEvents = {}, ticks = [];
   let clock = Date.parse('2026-12-29T01:00:00Z'), hash = '#home', writes = 0;
   class SimDate extends Date {
@@ -21,10 +21,10 @@ function harness() {
       classList:{add(){},remove(){}}, listeners:{},
       addEventListener(name, fn) { (this.listeners[name] ||= []).push(fn); },
       querySelector:element, querySelectorAll:()=>[],
-      focus(){}, scrollIntoView(){},
+      focus(){this.focused=true;}, scrollIntoView(){this.scrolled=true;},
       showModal(){this.open=true;},
       close(){if (this.open){this.open=false; for(const fn of this.listeners.close||[]) fn();}},
-      elements:{password:{value:''}}
+      elements:{password:{value:''},namedItem:(name)=>element('field:'+name)}
     };
     nodes.set(selector,node); return node;
   }
@@ -36,7 +36,7 @@ function harness() {
     addEventListener(name,fn){(windowEvents[name] ||= []).push(fn);},
     FormData:class {constructor(){return [['account','demo_admin'],['password','virtual-test-only']];}},
     fetch:async (url,opts)=>{
-      if (url==='/api/login') return {ok:true,json:async()=>({token:'mock',user:{name:'測試人員',role:'系統管理員'}})};
+      if (url==='/api/login') return {ok:true,json:async()=>({token:'mock',user:{name:'測試人員',role}})};
       if (opts?.method==='PUT') {writes++; throw Error('Unexpected API write');}
       return {ok:true,json:async()=>({revision:1,data:state})};
     }
@@ -47,13 +47,17 @@ function harness() {
   const state=context.makeClinicSeed();
   state.visits[0].date='2026-12-30';
   state.tasks[0].due='2026-12-29';
+  state.visits.push({id:'OLD1',caseId:'DEMO-001',date:'2026-11-01',time:'08:30',location:'已完成門診',status:'已完成'});
+  state.visits.push({id:'OLD2',caseId:'DEMO-001',date:'2026-11-02',time:'08:30',location:'已取消門診',status:'已取消'});
+  state.visits.push({id:'LATE1',caseId:'DEMO-001',date:'2026-11-03',time:'08:30',location:'逾期待處理門診',status:'已安排'});
+  state.contacts.push({id:'LC1',caseId:'DEMO-001',date:'2026-11-15',channel:'官方 LINE（人工）',type:'測試舊聯繫',status:'已處理',note:'舊聯繫內容',createdAt:'2026-11-15T00:00:00Z',createdBy:'測試人員'});
   run('app.js');
   return {element,location,ticks, get writes(){return writes;}, setTime(value){clock=Date.parse(value);},
     async login(){await element('#login-form').listeners.submit[0]({preventDefault(){},currentTarget:element('#login-form')});},
-    async click({href,action,id}){
+    async click({href,action,id,taskId}){
       let prevented=false;
       const target={closest(selector){
-        if(selector==='a[href^="#detail/"]'&&href) return {getAttribute:()=>href};
+        if(((selector==='a[href^="#detail/"]'&&href?.startsWith('#detail/'))||(selector==='a[href^="#line/"]'&&href?.startsWith('#line/')))) return {getAttribute:name=>name==='href'?href:name==='data-case-task'?taskId:null};
         if(selector==='[data-action]'&&action) return {dataset:{action,id}};
         return null;
       }};
@@ -64,11 +68,12 @@ function harness() {
 
 test('home date ignores stored demo date and refreshes across Taipei midnight', async ()=>{
   const h=harness(); await h.login();
-  assert.match(h.element('#app').innerHTML,/2026-12-29/);
+  assert.match(h.element('#app').innerHTML,/2026-12-29 09:00:00/);
+  assert.doesNotMatch(h.element('#app').innerHTML,/今日日期（台灣）/);
   assert.doesNotMatch(h.element('#main').innerHTML,/今日回診/);
   h.setTime('2026-12-29T16:00:00Z');
   h.ticks[0]();
-  assert.match(h.element('#app').innerHTML,/2026-12-30/);
+  assert.match(h.element('#app').innerHTML,/2026-12-30 00:00:00/);
   assert.match(h.element('#main').innerHTML,/今日回診/);
   h.location.hash='#visits';
   assert.match(h.element('#main').innerHTML,/已逾期/);
@@ -84,24 +89,165 @@ test('查看個案 link routes from list and closes modal on identical hash', as
   assert.match(h.element('#main').innerHTML,/個案詳細資料/);
   assert.match(h.element('#detail-content').innerHTML,/基本資料/);
   h.location.hash='#detail/DEMO-001/contact';
+  assert.equal(h.location.hash,'#detail/DEMO-001/line');
   assert.match(h.element('#detail-content').innerHTML,/處理提醒/);
+  assert.equal(h.element('#case-line').scrolled,true);
+  h.location.hash='#detail/DEMO-001/visits';
   await h.click({action:'task',id:'T1'});
   const dialog=h.element('#editor');
   assert.equal(dialog.open,true);
-  const sameRoute=dialog.innerHTML.match(/href="(#detail\/DEMO-001\/contact)">查看個案/)[1];
+  const sameRoute=dialog.innerHTML.match(/href="(#detail\/DEMO-001\/visits)">查看個案/)[1];
   await h.click({href:sameRoute});
   assert.equal(dialog.open,false);
   assert.equal(h.location.hash,sameRoute);
-  assert.match(h.element('#detail-content').innerHTML,/LINE 聯繫進度/);
+  assert.match(h.element('#detail-content').innerHTML,/回診安排/);
+  assert.equal(h.element('#case-visits').scrolled,true);
 });
 
-test('unconfigured assessment gives notice, never generates a false URL or saves data', async ()=>{
+test('form notification and confirmation are in LINE only, without fake links', async ()=>{
   const h=harness();await h.login();h.location.hash='#assessments';
-  assert.match(h.element('#main').innerHTML,/連結尚未設定/);
-  await h.click({action:'form-link-info',id:'A1'});
-  const dialog=h.element('#editor');
-  assert.equal(dialog.open,true);
-  assert.match(dialog.innerHTML,/表單連結尚未設定/);
-  assert.doesNotMatch(dialog.innerHTML,/https?:\/\/|copy-url|example\.invalid/);
+  assert.equal(h.location.hash,'#cases');
+  assert.doesNotMatch(h.element('#app').innerHTML,/href="#assessments"/);
+  h.location.hash='#detail/DEMO-001/assessment';
+  assert.equal(h.location.hash,'#detail/DEMO-001/line');
+  const html=h.element('#detail-content').innerHTML;
+  assert.match(html,/通知填寫表單/);
+  assert.match(html,/確認表單回覆/);
+  assert.match(html,/正式填答連結尚未設定/);
+  assert.doesNotMatch(html,/href="#detail[^"]*assessment|https?:\/\//);
+  await h.click({action:'notify-assessment',id:'A1'});
+  assert.match(h.element('#editor').innerHTML,/已實際通知個案填寫表單/);
+  assert.doesNotMatch(h.element('#editor').innerHTML,/確認日期|表單狀態/);
+  h.element('#editor').close();
+  await h.click({action:'edit-assessment',id:'A1'});
+  assert.match(h.element('#editor').innerHTML,/已人工查閱並核對回覆/);
+  assert.doesNotMatch(h.element('#editor').innerHTML,/https?:\/\//);
+  assert.equal(h.writes,0);
+});
+
+test('manual intake entry and confirmation use the requested wording', async ()=>{
+  const h=harness(); await h.login(); h.location.hash='#cases';
+  assert.match(h.element('#main').innerHTML,/手動收案/);
+  assert.doesNotMatch(h.element('#main').innerHTML,/新增個案/);
+  await h.click({action:'new-case',id:''});
+  const editor=h.element('#editor');
+  assert.equal(editor.open,true);
+  assert.match(editor.innerHTML,/手動收案/);
+  assert.match(editor.innerHTML,/確認收案/);
+  assert.match(editor.innerHTML,/模擬病歷號/);
+  assert.match(editor.innerHTML,/收案日期/);
+  for(const label of ['個案類別','睡眠健康 SHE','負責個管師','諮詢日期'])assert.match(editor.innerHTML,new RegExp(label));
+  assert.equal(h.writes,0);
+});
+
+test('one case page shows basic info, active visits and LINE before collapsed history',async()=>{
+  const h=harness();await h.login();h.location.hash='#detail/DEMO-001/overview';
+  const main=h.element('#main').innerHTML;
+  const html=h.element('#detail-content').innerHTML;
+  assert.doesNotMatch(main,/class="tabs"|個案資料分頁/);
+  assert.match(html,/負責個管師/);
+  const positions=['基本資料','回診安排','LINE 聯繫進度','<details id="case-history"'].map(label=>html.indexOf(label));
+  assert.ok(positions.every(i=>i>=0));
+  assert.deepEqual(positions,[...positions].sort((a,b)=>a-b));
+  const history=html.slice(positions[3]);
+  const active=html.slice(0,positions[3]);
+  assert.match(history,/^<details id="case-history" class="panel history-disclosure">/);
+  assert.match(history,/已完成門診/);
+  assert.match(history,/已取消門診/);
+  assert.match(history,/既有諮詢紀錄/);
+  assert.match(history,/舊聯繫內容/);
+  assert.doesNotMatch(active,/已完成門診|已取消門診|舊聯繫內容|既有諮詢紀錄/);
+  assert.match(active,/逾期待處理門診/);
+  assert.match(active,/已逾期/);
+  assert.match(active,/修改安排/);
+  assert.match(active,/加入官方 LINE 並發送看診單/);
+  assert.match(active,/回診前一天提醒/);
+  const expected=html;
+  h.location.hash='#detail/DEMO-001/followup';
+  assert.equal(h.location.hash,'#detail/DEMO-001/overview');
+  h.location.hash='#line/DEMO-001';
+  assert.equal(h.location.hash,'#detail/DEMO-001/line');
+  assert.equal(h.element('#detail-content').innerHTML,expected);
+  h.location.hash='#detail/DEMO-001/visits';
+  assert.equal(h.element('#detail-content').innerHTML,expected);
+  assert.equal(h.writes,0);
+});
+test('existing confirmed form remains visible and editable in LINE without invented questions',async()=>{
+  const h=harness();await h.login();h.location.hash='#line/DEMO-004';
+  assert.match(h.element('#detail-content').innerHTML,/已確認/);
+  await h.click({action:'edit-assessment',id:'A3'});
+  assert.match(h.element('#editor').innerHTML,/確認表單回覆/);
+  assert.doesNotMatch(h.element('#editor').innerHTML,/近期平均每晚睡多久|約 6 小時/);
+  assert.equal(h.writes,0);
+});
+
+test('form task opens the same LINE workflow',async()=>{
+  const h=harness();await h.login();await h.click({action:'task',id:'T4'});
+  const modal=h.element('#editor');
+  const href=modal.innerHTML.match(/href="(#detail\/DEMO-001\/line)">查看聯繫進度/)[1];
+  await h.click({href});
+  assert.equal(h.location.hash,href);
+  assert.equal(modal.open,false);
+  assert.match(h.element('#detail-content').innerHTML,/通知填寫表單/);
+  assert.equal(h.writes,0);
+});
+
+test('only three daily navigation pages and an admin-only settings entry remain',async()=>{
+  for (const [role,expected] of [['系統管理員',['#home','#cases','#visits','#settings']],['個案管理員',['#home','#cases','#visits']]]) {
+    const h=harness(role);await h.login();
+    const nav=h.element('#app').innerHTML.match(/<nav aria-label="主要導覽">([\s\S]*?)<\/nav>/)[1];
+    assert.deepEqual([...nav.matchAll(/href="([^"]+)"/g)].map(m=>m[1]),expected);
+    assert.doesNotMatch(nav,/LINE 聯繫管理|#line/);
+    h.location.hash='#line';
+    assert.equal(h.location.hash,'#cases');
+    const cases=h.element('#case-results').innerHTML;
+    assert.match(cases,/下一步聯繫／待辦/);
+    assert.match(cases,/聯繫 \d+ \/ 5 · 待辦 \d+ 件/);
+    assert.match(cases,/逾期回診/);
+    const href=cases.match(/href="(#detail\/DEMO-001\/line)">加入官方 LINE 並發送看診單/)[1];
+    await h.click({href});
+    assert.equal(h.location.hash,'#detail/DEMO-001/line');
+    assert.match(h.element('#detail-content').innerHTML,/LINE 聯繫進度/);
+    assert.equal(h.element('#case-line').scrolled,true);
+    assert.match(h.element('#detail-content').innerHTML,/舊聯繫內容/);
+    assert.equal(h.writes,0);
+  }
+});
+
+test('homepage task link opens correct case section and existing task dialog in one click',async()=>{
+  const h=harness();await h.login();
+  const work=h.element('#worklist').innerHTML;
+  const href=work.match(/href="(#detail\/DEMO-001\/line)" data-case-task="T4">處理待辦/)[1];
+  await h.click({href,taskId:'T4'});
+  assert.equal(h.location.hash,href);
+  assert.equal(h.element('#case-line').scrolled,true);
+  assert.match(h.element('#detail-content').innerHTML,/LINE 聯繫進度/);
+  assert.equal(h.element('#editor').open,true);
+  assert.match(h.element('#editor').innerHTML,/追蹤睡眠評估填寫情況/);
+  assert.match(h.element('#editor').innerHTML,/登錄表單確認/);
+  h.element('#editor').close();
+  h.location.hash='#cases';
+  h.location.hash=href;
+  assert.equal(h.element('#editor').open,false,'a later plain case link must not reopen the task');
+  assert.equal(h.writes,0);
+});
+
+test('clock ticks each second with Taipei time without rebuilding the active form',async()=>{
+  const h=harness();await h.login();
+  assert.match(h.element('#app').innerHTML,/今日日期 <strong><time id="header-clock"[^>]*>2026-12-29 09:00:00<\/time>/);
+  h.location.hash='#cases';await h.click({action:'new-case',id:''});
+  const editor=h.element('#editor'), before=editor.innerHTML, appBefore=h.element('#app').innerHTML;
+  h.setTime('2026-12-29T01:00:01Z');h.ticks[0]();
+  assert.equal(h.element('#header-clock').textContent,'2026-12-29 09:00:01');
+  assert.equal(h.element('#header-clock').dateTime,'2026-12-29T01:00:01.000Z');
+  assert.equal(h.element('#app').innerHTML,appBefore,'ordinary clock tick does not rebuild app');
+  assert.equal(editor.open,true);
+  assert.equal(editor.innerHTML,before);
+  h.setTime('2026-12-29T16:00:00Z');h.ticks[0]();
+  assert.equal(h.element('#header-clock').textContent,'2026-12-30 00:00:00');
+  assert.equal(editor.innerHTML,before,'midnight must not discard unsaved form');
+  assert.equal(h.element('#app').innerHTML,appBefore);
+  editor.close();
+  assert.match(h.element('#app').innerHTML,/2026-12-30 00:00:00/);
   assert.equal(h.writes,0);
 });

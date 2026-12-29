@@ -60,3 +60,33 @@ test('saving historical records and upcoming appointments preserves reminder rul
   M.saveVisit(state, {...visit,status:'已取消'}, '測試', visit.id);
   assert.equal(task.status, '已處理');
 });
+
+test('intake profiles preserve old records and validate added fields',()=>{
+  const state=seed();
+  const records=M.clone(state.records);
+  const category='睡眠健康 SHE';
+  const existing=state.cases[0];
+  assert.ok(M.validate(state),'legacy state is valid');
+  M.saveCase(state,{...existing,caseType:category,caseManager:' 虛構個管師 ',consultationDate:'2026-12-29'},'測試',existing.id);
+  assert.deepEqual(state.caseDetails[existing.id],{caseType:category,caseManager:'虛構個管師',consultationDate:'2026-12-29'});
+  assert.deepEqual(state.records,records);
+  assert.ok(M.validate(state));
+  M.saveCase(state,{...existing,note:'更新'},'測試',existing.id);
+  assert.equal(state.caseDetails[existing.id].caseManager,'虛構個管師');
+  const before=M.clone(state);
+  assert.throws(()=>M.saveCase(state,{...existing,consultationDate:'2026-02-30'},'測試',existing.id),/諮詢日期/);
+  assert.deepEqual(state,before);
+  const newId=M.saveCase(state,{id:'DEMO-NEW',name:'新虛構個案',enrolled:'2026-12-29',status:'待初診'},'測試');
+  assert.equal(state.caseDetails[newId].caseType,category);
+  assert.equal(state.caseDetails[newId].caseManager,'');
+  assert.ok(M.validate(state));
+  const invalid=M.clone(state);invalid.caseDetails['DEMO-UNKNOWN']={caseType:category,caseManager:'',consultationDate:''};
+  assert.equal(M.validate(invalid),false);
+});
+test('metadata retains intake profiles without a schema migration',()=>{
+  const db=require('../database');
+  const state=seed();
+  M.saveCase(state,{...state.cases[0],caseType:'睡眠健康 SHE',caseManager:'示範個管',consultationDate:'2026-12-29'},'測試',state.cases[0].id);
+  assert.deepEqual(db.metadata(state).caseDetails,state.caseDetails);
+  assert.equal(Object.hasOwn(db.metadata(state),'cases'),false);
+});

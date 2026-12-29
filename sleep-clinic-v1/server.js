@@ -93,6 +93,18 @@ async function login(req,res) {
   return json(res,200,{token,user:{name:profile.display_name,role:profile.role}});
 }
 
+// Public readiness reports no case data or database credentials. It confirms
+// the existing relational schema is reachable without changing any records.
+async function readiness(response) {
+  try {
+    const { rows: [state] } = await pool.query('SELECT schema_version FROM public.sleep_clinic_demo_state WHERE id=1');
+    if (state?.schema_version !== 2) return json(response,503,{ok:false,version:'2.7',database:'not-ready'});
+    return json(response,200,{ok:true,version:'2.7',database:'connected'});
+  } catch {
+    return json(response,503,{ok:false,version:'2.7',database:'unavailable'});
+  }
+}
+
 async function handleState(request, response, admin) {
   if (request.method === 'GET') {
     const state = await db.read(pool);
@@ -182,6 +194,7 @@ async function start() {
     response.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     const path = request.url.split('?')[0];
     if (path === '/healthz' && request.method === 'GET') return json(response,200,{ok:true});
+    if (path === '/readyz' && request.method === 'GET') return await readiness(response);
     const expected = production ? (origin || 'https://'+host) : 'http://'+host;
     if ((!production && !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)) ||
         (request.headers.origin && request.headers.origin !== expected)) {
