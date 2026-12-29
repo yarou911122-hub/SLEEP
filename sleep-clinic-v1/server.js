@@ -68,6 +68,7 @@ async function saveCases(client, cases, insertOnly = false) {
 }
 
 const db = require('./database');
+const dbComments = require('./database-comments');
 const { randomBytes, scrypt, timingSafeEqual } = require('node:crypto');
 const derive = require('node:util').promisify(scrypt);
 const digest = value => require('node:crypto').createHash('sha256').update(value).digest();
@@ -98,10 +99,13 @@ async function login(req,res) {
 async function readiness(response) {
   try {
     const { rows: [state] } = await pool.query('SELECT schema_version FROM public.sleep_clinic_demo_state WHERE id=1');
-    if (state?.schema_version !== 2) return json(response,503,{ok:false,version:'2.7',database:'not-ready'});
-    return json(response,200,{ok:true,version:'2.7',database:'connected'});
+    if (state?.schema_version !== 2) return json(response,503,{ok:false,version:'2.7.2',database:'not-ready'});
+    let annotations;
+    try { annotations = await dbComments.status(pool); }
+    catch { annotations = {status:'unverified'}; }
+    return json(response,200,{ok:true,version:'2.7.2',database:'connected',annotations});
   } catch {
-    return json(response,503,{ok:false,version:'2.7',database:'unavailable'});
+    return json(response,503,{ok:false,version:'2.7.2',database:'unavailable'});
   }
 }
 
@@ -188,6 +192,18 @@ async function start() {
     await client.query('ALTER TABLE public.sleep_clinic_demo_state ADD COLUMN IF NOT EXISTS schema_version integer NOT NULL DEFAULT 1');
     await db.migrate(client);
   });
+  // Descriptions are optional catalog metadata. A failed annotation
+  // transaction must not take the clinic service or its existing records offline.
+  try {
+    await transaction(async client => {
+      await client.query('SELECT pg_advisory_xact_lock(31742561)');
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await client.query("SET LOCAL statement_timeout = '15s'");
+      await dbComments.apply(client);
+    });
+  } catch (error) {
+    console.error('Database annotation update failed:',error.code || error.name);
+  }
   const server = createServer(async (request, response) => {
     const host = request.headers.host || '';
     response.setHeader('Cache-Control','no-store');

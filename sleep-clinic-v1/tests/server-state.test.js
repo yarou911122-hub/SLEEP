@@ -29,7 +29,7 @@ function makeHandler() {
       throw new Error('Unexpected SQL in test');
     }, release(){}
   };
-  let readinessState=2;
+  let readinessState=2, annotationState='complete';
   const pool={on(){},connect:async()=>client,query:async(sql)=>{
     assert.equal(sql,'SELECT schema_version FROM public.sleep_clinic_demo_state WHERE id=1');
     if(readinessState==='error') throw Error('connection failed');
@@ -44,6 +44,7 @@ function makeHandler() {
   context.require=(id)=>{
     if(id==='pg')return {Pool:class {constructor(){return pool;}}};
     if(id==='./database')return db;
+    if(id==='./database-comments')return {status:async()=>{if(annotationState==='error')throw Error('catalog error'); return {status:annotationState};}};
     if(id==='./js/model'||id==='./js/mock-data')return vm.runInContext(fs.readFileSync(path.join(dir,id+'.js'),'utf8'),context);
     return require(id);
   };
@@ -55,6 +56,7 @@ function makeHandler() {
   return {
     get state(){return clone(state);}, get writes(){return commitCount;},
     setReadiness(value){readinessState=value;},
+    setAnnotations(value){annotationState=value;},
     async ready(){
       let status,body;
       await context.testReadiness({writeHead(code){status=code;},end(data){body=JSON.parse(data);}});
@@ -120,7 +122,9 @@ test('API accepts intake metadata but preserves historical records', async()=>{
 
 test('readiness verifies existing database schema and reports only a non-sensitive status',async()=>{
   const h=makeHandler(), before=h.state;
-  assert.deepEqual(await h.ready(),{status:200,body:{ok:true,version:'2.7',database:'connected'}});
+  assert.deepEqual(await h.ready(),{status:200,body:{ok:true,version:'2.7.2',database:'connected',annotations:{status:'complete'}}});
+  h.setAnnotations('error');
+  assert.deepEqual(await h.ready(),{status:200,body:{ok:true,version:'2.7.2',database:'connected',annotations:{status:'unverified'}}});
   for(const state of [null,1,'error']){
     h.setReadiness(state);
     assert.equal((await h.ready()).status,503);
