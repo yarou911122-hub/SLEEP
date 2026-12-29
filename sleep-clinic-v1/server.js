@@ -95,7 +95,9 @@ async function login(req,res) {
 
 async function handleState(request, response, admin) {
   if (request.method === 'GET') {
-    return json(response, 200, await db.read(pool));
+    const state = await db.read(pool);
+    // Existing stored referenceDate is legacy metadata, not the live clock.
+    return json(response, 200, { ...state, data: { ...state.data, referenceDate: globalThis.ClinicModel.todayTaipei() } });
   }
   if (request.method !== 'PUT') return json(response, 405, { error: '不支援的方法。' });
   if (!/^application\/json(?:;|$)/i.test(request.headers['content-type'] || '')) {
@@ -122,7 +124,15 @@ async function handleState(request, response, admin) {
     const lock = await client.query('SELECT revision FROM public.sleep_clinic_demo_state WHERE id=1 AND revision=$1 FOR UPDATE',[input.revision]);
     if (!lock.rowCount) return null;
     const before = await db.read(client);
-    if (!admin && (input.reset || next.referenceDate !== before.data.referenceDate)) return {denied:true};
+    if (!admin && input.reset) return {denied:true};
+    // Never trust a client-supplied date to decide scheduling rules.
+    next.referenceDate = globalThis.ClinicModel.todayTaipei();
+    if (!input.reset) {
+      const originalVisits = new Map(before.data.visits.map(visit => [visit.id, visit]));
+      try {
+        for (const visit of next.visits) globalThis.ClinicModel.checkVisitSchedule(visit, originalVisits.get(visit.id), next.referenceDate);
+      } catch (error) { return {invalidVisit: error.message}; }
+    }
     for(const key of ['cases','tasks','assessments','contacts','records','visits','audit']){
       const ids=new Set(next[key].map(row=>row.id));
       if(!input.reset && before.data[key].some(row=>!ids.has(row.id))) return null;
@@ -130,8 +140,9 @@ async function handleState(request, response, admin) {
     await saveCases(client, next.cases);
     await db.sync(client,next,before.data);
     const result = await client.query('UPDATE public.sleep_clinic_demo_state SET data=$1, revision=revision+1 WHERE id=1 RETURNING revision',[db.metadata(next)]);
-    return result.rows[0];
+    return { ...result.rows[0], referenceDate: next.referenceDate };
   });
+  if (saved?.invalidVisit) return json(response, 400, {error: saved.invalidVisit});
   if (saved?.denied) return json(response,403,{error:'僅限系統管理員。'});
   if (!saved) return json(response, 409, { error: '其他視窗已更新資料。請先保留輸入內容，重新整理後再操作。' });
   return json(response, 200, saved);

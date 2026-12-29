@@ -3,6 +3,33 @@
   'use strict';
   const clone = value => JSON.parse(JSON.stringify(value));
   const statuses = ['待聯繫', '等待回覆', '已處理'];
+  const visitStates = ['已安排', '已完成', '已取消'];
+  const taipeiFormatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit'
+  });
+  function todayTaipei(now = new Date()) {
+    const parts = Object.fromEntries(taipeiFormatter.formatToParts(now).map(({type, value}) => [type, value]));
+    return `${parts.year}-${parts.month}-${parts.day}`;
+  }
+  function visitStatus(visit, today = todayTaipei()) {
+    if (visit.status !== '已安排') return visit.status;
+    if (visit.date < today) return '已逾期';
+    return visit.date === today ? '今日回診' : '即將回診';
+  }
+
+  // Existing overdue rows must survive unrelated edits. New or changed
+  // appointments may not be scheduled in the past; historical records can
+  // still be entered as completed/cancelled.
+  function checkVisitSchedule(visit, original, today = todayTaipei()) {
+    if (original && ['caseId', 'date', 'time', 'location', 'status'].every(key => visit[key] === original[key])) return;
+    if (!validDate(visit.date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(visit.time) ||
+        !visitStates.includes(visit.status) || typeof visit.location !== 'string' || !visit.location.trim()) {
+      throw Error('請確認回診日期、時間、地點及狀態。');
+    }
+    if (visit.status === '已安排' && visit.date < today) {
+      throw Error('回診日期早於今天，請改選今日或未來日期；若為歷史紀錄，請選擇已完成或已取消。');
+    }
+  }
   const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
   const requireText = (value, label) => { if (typeof value !== 'string' || !value.trim()) throw Error(`請填寫${label}。`); return value.trim(); };
   const uid = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -47,11 +74,12 @@
     caseExists(data, values.caseId);
     if (!validDate(values.date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(values.time)) throw Error('請填寫有效的回診日期與時間。');
     const location = requireText(values.location, '回診地點');
-    if (!['已安排', '已完成', '已取消'].includes(values.status)) throw Error('請選擇回診狀態。');
+    if (!visitStates.includes(values.status)) throw Error('請選擇回診狀態。');
     const item = { ...values, location, id: existingId || uid() };
+    const old = existingId && data.visits.find(v => v.id === existingId && v.caseId === values.caseId);
+    if (existingId && !old) throw Error('找不到回診安排。');
+    checkVisitSchedule(item, old, todayTaipei());
     if (existingId) {
-      const old = data.visits.find(v => v.id === existingId && v.caseId === values.caseId);
-      if (!old) throw Error('找不到回診安排。');
       const changed = old.date !== item.date || old.time !== item.time || old.location !== item.location || old.status !== '已安排';
       Object.assign(old, item);
       data.tasks.filter(t => t.visitId === old.id).forEach(t => {
@@ -99,5 +127,5 @@
     task.status = '待聯繫'; task.result = `重新開啟：${requireText(reason, '重新開啟原因')}`;
     audit(data, actor, task.result, task.caseId);
   }
-  globalThis.ClinicModel = { clone, validate, uid, pending, nextVisit, saveCase, addRecord, saveVisit, saveAssessment, addContact, reopenTask };
+  globalThis.ClinicModel = { clone, validate, uid, pending, nextVisit, saveCase, addRecord, saveVisit, saveAssessment, addContact, reopenTask, todayTaipei, visitStatus, checkVisitSchedule };
 })();

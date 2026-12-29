@@ -1,0 +1,95 @@
+'use strict';
+// Run the actual /api/state handler against an isolated, in-memory database
+// stub. No real Neon URL, network, login or persistent data is used.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+
+function makeHandler() {
+  const dir = path.join(__dirname,'..');
+  const now=Date.parse('2026-12-29T08:00:00Z');
+  class TestDate extends Date {
+    constructor(...args){super(...(args.length?args:[now]));}
+    static now(){return now;}
+  }
+  let state, revision=1, staged, commitCount=0;
+  const clone=value=>JSON.parse(JSON.stringify(value));
+  const client={
+    async query(sql,params){
+      if(sql==='BEGIN'||sql==='COMMIT'||sql==='ROLLBACK')return {};
+      if(sql.startsWith('SELECT revision'))return {rowCount:params[0]===revision?1:0};
+      if(sql.includes('INSERT INTO public.cases')) return {};
+      if(sql.startsWith('UPDATE public.sleep_clinic_demo_state')) {
+        state=clone(staged); revision++;
+        commitCount++;
+        return {rows:[{revision}]};
+      }
+      throw new Error('Unexpected SQL in test');
+    }, release(){}
+  };
+  const pool={on(){},connect:async()=>client};
+  const db={
+    read:async()=>({revision,data:clone(state)}),
+    sync:async (client,next)=>{staged=clone(next);},
+    metadata:next=>next
+  };
+  const context=vm.createContext({Date:TestDate,Intl,Buffer,console,process:{env:{DATABASE_URL:'mock-not-a-url'}},__dirname:dir});
+  context.require=(id)=>{
+    if(id==='pg')return {Pool:class {constructor(){return pool;}}};
+    if(id==='./database')return db;
+    if(id==='./js/model'||id==='./js/mock-data')return vm.runInContext(fs.readFileSync(path.join(dir,id+'.js'),'utf8'),context);
+    return require(id);
+  };
+  const code=fs.readFileSync(path.join(dir,'server.js'),'utf8');
+  const start=code.lastIndexOf('\nstart().catch(');
+  assert.ok(start>0);
+  vm.runInContext(code.slice(0,start)+'\nglobalThis.testHandler = handleState;',context);
+  state=clone(context.makeClinicSeed());
+  return {
+    get state(){return clone(state);}, get writes(){return commitCount;},
+    async request(method,input,admin=false){
+      let status,body;
+      const req={method,headers:{'content-type':'application/json'},iterator:()=>[Buffer.from(JSON.stringify(input))]};
+      const res={writeHead(code){status=code;},end(data){body=JSON.parse(data);}};
+      await context.testHandler(req,res,admin);
+      return {status,body};
+    }
+  };
+}
+
+test('API GET reports actual Taipei date but does not modify stored history or metadata',async()=>{
+  const h=makeHandler(),before=h.state;
+  const result=await h.request('GET');
+  assert.equal(result.status,200);
+  assert.equal(result.body.data.referenceDate,'2026-12-29');
+  assert.deepEqual(result.body.data.visits,before.visits);
+  assert.deepEqual(h.state,before);
+  assert.equal(h.writes,0);
+});
+
+test('API rejects new past visits even if client submits old date, without writing anything',async()=>{
+  const h=makeHandler(), data=h.state;
+  data.visits.push({...data.visits[0],id:'NEW',date:'2026-11-25'});
+  const result=await h.request('PUT',{data,revision:1},false);
+  assert.equal(result.status,400);
+  assert.match(result.body.error,/早於今天/);
+  assert.equal(h.writes,0);
+});
+
+test('API allows unrelated updates with existing overdue rows, normalizes date and allows recording completion',async()=>{
+  const h=makeHandler(), data=h.state;
+  data.cases[0].note='虛構的更新測試';
+  const result=await h.request('PUT',{data,revision:1},false);
+  assert.equal(result.status,200);
+  assert.equal(result.body.referenceDate,'2026-12-29');
+  assert.equal(h.state.referenceDate,'2026-12-29');
+  assert.deepEqual(h.state.visits,data.visits);
+  const next=h.state;
+  next.visits[0].status='已完成';
+  const completion=await h.request('PUT',{data:next,revision:2},false);
+  assert.equal(completion.status,200);
+  assert.equal(h.state.visits[0].status,'已完成');
+  assert.equal(h.writes,2);
+});
